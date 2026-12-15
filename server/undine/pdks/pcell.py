@@ -10,7 +10,7 @@ Each PDK profile names its KLayout PCell library (pdkprofile.PcellLib) and the p
   cells, gdsfactory 6, open_pdks before 2025) is no longer run: such a PDK reports its PCells as unavailable, with the
   version to move the project to (`python -m undine set-pdk`).
 - GF180MCU: `cells` in libs.tech/klayout/tech/pymacros, library "gf180mcu", gdsfactory 7.9 (environment `pcell-gf180`).
-- IHP SG13G2: `sg13g2_pycell_lib` on IHP's PyCell API, library "SG13_dev" of the technology sg13g2 (environment `pcell`).
+- IHP SG13G2 and SG13CMOS5L: separate PyCell modules, each registering "SG13_dev" for its technology (environment `pcell`).
 """
 from __future__ import annotations
 

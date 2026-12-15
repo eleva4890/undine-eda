@@ -1,5 +1,5 @@
 """PCell worker. Runs inside a Python environment that can import the PDK's PCell code (see pcell.py: gdsfactory 8 for
-sky130, gdsfactory 7.9 for GF180MCU, IHP's PyCell API for SG13G2). Not imported by the server.
+sky130, gdsfactory 7.9 for GF180MCU, IHP's PyCell API for SG13). Not imported by the server.
 
     python pcell_worker.py SPEC_JSON list
     python pcell_worker.py SPEC_JSON gen PCELL PARAMS_JSON OUT.oas CELLNAME
@@ -32,6 +32,13 @@ def _load(spec: dict):
         sys.modules["pya"] = pya
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         mod = importlib.import_module(spec["module"])
+        # SG13CMOS5L e73adb40 ships no parameters.tcl. Its PyCell wrapper still joins the unset
+        # directory with callbacks.json when tkinter is installed. Let its normal file check find
+        # no callbacks in the module directory. Leave PDKs with a callback directory alone.
+        if spec["module"] == "sg13cmos5l_pycell_lib":
+            wrapper = getattr(mod, "PCellWrapper", None)
+            if getattr(wrapper, "_callBackPath", "") is None:
+                wrapper._callBackPath = spec["paths"][0]
         if spec.get("init"):
             getattr(mod, spec["init"])()
         for sub, attr, value in spec.get("limits") or ():   # read when a PCell coerces its parameters: lowered to the rule

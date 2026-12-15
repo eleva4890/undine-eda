@@ -1340,8 +1340,8 @@ A current desktop browser. The UI is built with Vite's default targets, which ar
 ### Which PDKs does it support?
 
 SkyWater SKY130, GlobalFoundries GF180MCU and IHP SG13G2, installed with [ciel](https://github.com/fossi-foundation/ciel),
-each with its decks, models, corners and PCells. SG13CMOS5L, which ciel installs with SG13G2, is untested: DRC
-is set up, LVS and simulation are set up but have not been run, and it has no PCells. A PDK of
+each with its decks, models, corners and PCells. On SG13CMOS5L, installed with SG13G2, the tests on `e73adb40`
+cover LV MOS PCells, KLayout DRC/LVS and an ngspice DC sweep of an inverter. A PDK of
 another family is listed, but the features that need a [profile](guide/pdks.md#pdk-profiles) are unavailable. The
 tested versions are in [Supported PDKs](guide/pdks.md#supported-pdks), the commands in
 [Installing a PDK](guide/pdks.md#installing-a-pdk).

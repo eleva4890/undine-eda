@@ -3174,7 +3174,7 @@
    "$": "Profile",
    "family": "ihp-sg13cmos5l",
    "label": "IHP SG13CMOS5L",
-   "verified": false,
+   "verified": true,
    "layers": {
     "dict": [
      [
@@ -3420,9 +3420,50 @@
    "mims": [],
    "net_labels": [],
    "netgen_setup": "{name}_setup.tcl",
-   "pcells": false,
-   "pcell_lib": null,
-   "strap": null,
+   "pcells": true,
+   "pcell_lib": {
+    "$": "PcellLib",
+    "paths": [
+     "python",
+     "python/pycell4klayout-api/source/python"
+    ],
+    "module": "sg13cmos5l_pycell_lib",
+    "library": "SG13_dev",
+    "init": null,
+    "technology": "sg13cmos5l",
+    "env": "pcell",
+    "limits": []
+   },
+   "strap": {
+    "$": "Strap",
+    "via": 0.19,
+    "enc1": [
+     0.05,
+     0.01
+    ],
+    "enc2": [
+     0.05,
+     0.01
+    ],
+    "m2_space": 0.21,
+    "gate": "poly",
+    "poly_w": 0.13,
+    "layers": [
+     "diff",
+     "poly",
+     "metal1",
+     "via1",
+     "metal2"
+    ],
+    "cont": 0.16,
+    "cont_poly": 0.07,
+    "cont_m1": [
+     0.05,
+     0.0
+    ],
+    "m1_min": 0.3,
+    "contact_layer": "contact"
+   },
    "space": [],
    "fill": [],
    "ring": null,

@@ -197,7 +197,7 @@ _IHP_MOS = {"sg13_lv_nmos": "nmos", "sg13_lv_pmos": "pmos", "sg13_hv_nmos": "nmo
 
 
 def _ihp_pcell(dev: schematic.Device, props: dict, catalog: dict[str, dict]) -> tuple[str, dict] | None:
-    """IHP SG13G2 MOSFETs: the symbols' and the PCell's w are both the total over ng gates; m parallel devices become
+    """IHP SG13G2 and SG13CMOS5L MOSFETs: the symbols' and the PCell's w are both the total over ng gates; m parallel devices become
     more gates of the same device."""
     model = (props.get("model", "") or Path(dev.symname).stem).lower()
     name = _IHP_MOS.get(model)

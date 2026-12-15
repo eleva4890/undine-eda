@@ -119,9 +119,11 @@ class Pdk:
         return any(old for _, old in self._osdi_found())
 
     def public(self) -> dict:
+        from undine.pdks import tested
         p = self.profile
+        verified = p.verified and tested.exercised(self.variant, self.commit)
         return {
-            "profile": {"label": p.label, "verified": p.verified, "max_metal": p.max_metal,
+            "profile": {"label": p.label, "verified": verified, "max_metal": p.max_metal,
                         "magic": bool(p.magic_rc), "pcells": p.pcells, "limits": list(p.limits)},
             "id": self.id,
             "name": self.name,

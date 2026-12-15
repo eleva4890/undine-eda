@@ -70,10 +70,11 @@ def test_builtin_packages_are_profile_packages_with_a_manifest():
     for name in profiledata.BUILTIN_PACKAGES:
         d = profiledata.BUILTIN / name
         m = manifest.from_dir(d, name)
-        assert m.name == name and str(m.version) == "1.0.0" and m.license == "Apache-2.0"
+        version = "1.1.0" if name == "profile_ihp_sg13" else "1.0.0"
+        assert m.name == name and str(m.version) == version and m.license == "Apache-2.0"
         assert manifest.select(m.include, [p.name for p in d.iterdir()]) == {"profile.toml", manifest.MANIFEST}
         s = profiledata.load_dir(d)
-        assert (s.package, s.version) == (name, "1.0.0")
+        assert (s.package, s.version) == (name, version)
         assert all(e.tested and e.license == "Apache-2.0" and not e.tree for e in s.pdk)
     assert [s.family for s in profiledata.builtin()] == ["sky130", "gf180mcu", "ihp-sg13"]
 
@@ -85,6 +86,8 @@ def test_pcell_envs_are_environments_of_pixi_toml():
 
 def test_verified_and_magic_drc_come_from_undines_table():
     assert tested.flags("ihp-sg13", "1.0.0", "ihp-sg13cmos5l") == (False, True)
+    assert tested.flags("ihp-sg13", "1.1.0", "ihp-sg13cmos5l") == (True, True)
+    assert tested.flags("ihp-sg13", "1.1.0", "ihp-sg13g2") == (True, True)
     assert tested.flags("sky130", "1.0.0", "sky130") == (True, True)
     # a profile version this Undine has not tested: not verified, Magic DRC as the newest it has
     assert tested.flags("sky130", "1.3.0", "sky130") == (False, True)
@@ -399,17 +402,19 @@ def test_a_huge_number_or_deep_nesting_is_a_profile_error():
         profiledata.load("x = " + "[" * 100000 + "]" * 100000, "test", "profile_sky130", "1.0.0", "0.1.0")
 
 
-def test_a_bare_pdk_name_keeps_the_version_the_lock_pins(tmp_path, monkeypatch):
+@pytest.mark.parametrize("variant,family", [("gf180mcuD", "gf180mcu"), ("ihp-sg13g2", "ihp-sg13")])
+def test_a_bare_pdk_name_keeps_the_version_the_lock_pins(tmp_path, variant, family):
     from undine.pdks.pdk import Pdk
     from undine.store import deps
     from undine.store.project import ProjectStore
-    old = Pdk("gf180mcuD", "gf180mcu", "0123456789ab" + "0" * 28, tmp_path / "old")
-    new = Pdk("gf180mcuD", "gf180mcu", "792ef67037d74c8c51811eab3ce23cf793491296", tmp_path / "new")
+    commits = profiledata.tested_commits(family)
+    old = Pdk(variant, family, commits[1] if len(commits) > 1 else "0123456789ab" + "0" * 28, tmp_path / "old")
+    new = Pdk(variant, family, commits[0], tmp_path / "new")
     pdks = {old.id: old, new.id: new}
     prj = ProjectStore(tmp_path / "projects", pdks).create("p", None)
-    prj.meta["pdk"] = "gf180mcuD"
+    prj.meta["pdk"] = variant
     prj.save()
     assert prj.pdk is new                                            # no lock: the tested version
     deps.write_lock(prj.path, {"format": 2, "tools": {}, "libraries": {},
-                               "pdk": {"id": old.id, "variant": "gf180mcuD", "commit": old.version}})
+                               "pdk": {"id": old.id, "variant": variant, "commit": old.version}})
     assert ProjectStore(tmp_path / "projects", pdks).get("p").pdk is old    # the pin, not the newly preferred one

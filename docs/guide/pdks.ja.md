@@ -16,12 +16,13 @@ Undine は PDK を同梱していません。PDK はオープンソースの PDK
 |---|---|---|---|
 | SkyWater SKY130 | `sky130A`、`sky130B` | open_pdks `8afc8346a57fe1ab7934ba5a6056ea8b43078e71`(2025 年)。`./setup.sh` が入れます | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、コーナー `tt`、`ss`、`ff`、`sf`、`fs` での ngspice、PDK の PCell、Tiny Tapeout と Caravel の[テープアウト](tapeout.ja.md)のターゲット |
 | GlobalFoundries GF180MCU | `gf180mcuA`(メタル 3 層)、`gf180mcuB`(4 層)、`gf180mcuC`、`gf180mcuD`(5 層) | open_pdks `792ef67037d74c8c51811eab3ce23cf793491296`(wafer.space が固定しているバージョン) | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、`typical`、`ss`、`ff`、`sf`、`fs` での ngspice、29 種類の PCell(nfet、pfet、抵抗、MIM / MOS 容量、ダイオード、BJT、ビア)、wafer.space の[テープアウト](tapeout.ja.md)のターゲット |
-| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008` | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、[Verilog-A のモデルをコンパイル](#ihp-sg13g2-verilog-a-models)した後の `mos_tt`、`mos_ss`、`mos_ff`、`mos_sf`、`mos_fs` での ngspice、38 種類の PCell(nmos、pmos、抵抗、MIM 容量など) |
-| IHP SG13CMOS5L | `ihp-sg13cmos5l` | 未確認(ciel が `ihp-sg13` ファミリーと一緒に入れます) | 未検証。KLayout DRC と Magic DRC。Magic + Netgen LVS と ngspice(`mos_*` コーナー、モデルをコンパイルした後)は SG13G2 と同じように設定してありますが、実行したことはありません。KLayout LVS はなく(Undine がまだ設定していません)、PCell もなく、PDK には標準セルのライブラリがありません |
+| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `e73adb40` (既定)、`89d42ee6` | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、[Verilog-A のモデルをコンパイル](#ihp-sg13g2-verilog-a-models)した後の `mos_tt`、`mos_ss`、`mos_ff`、`mos_sf`、`mos_fs` での ngspice、38 種類の PCell(nmos、pmos、抵抗、MIM 容量など) |
+| IHP SG13CMOS5L | `ihp-sg13cmos5l` | IHP-Open-PDK `e73adb40` | 標準セルと低電圧 MOS のインバータで KLayout DRC/LVS を確認。低電圧 NMOS/PMOS の PCell、Magic DRC、OSDI モデルを使った ngspice の `mos_tt`、`mos_ss`、`mos_ff`。Magic PEX の精度とシャトル固有の規則は未検証 |
 
 [レイアウトエディタ](layout.ja.md)の PCell パネルでは各 PDK 自身の PCell を置けます。
 レイアウトエディタの[回路図駆動レイアウト](layout.ja.md#schematic-driven-layout)は、SKY130、GF180MCU、SG13G2 で、回路図から MOSFET、抵抗、
-MIM 容量を生成します。幅のパラメータに注意してください。GF180MCU の `w_gate` は 1 フィンガーあたり、SG13G2 の `w` は `ng` 本の
+MIM 容量を生成します。SG13CMOS5L では低電圧 MOSFET の生成を確認しています。
+GF180MCU の `w_gate` は 1 フィンガーあたり、両 IHP プロセスの `w` は `ng` 本の
 ゲートの合計です。
 
 これらの PDK のほかのバージョンも、たいていは動きますが、動作確認はしていません。例外は 2025 年より前の open_pdks の
@@ -59,7 +60,7 @@ PDK_VERSION=<open_pdks commit> ./setup.sh pdk
     入っているバージョンも飛ばさず、最後のチェックもしません。それ以外のことをするときは `./setup.sh pdk` を使います。
 
 <a id="gf180mcu-and-ihp-sg13g2"></a>
-### GF180MCU と IHP SG13G2
+### GF180MCU と IHP SG13G2 / SG13CMOS5L
 
 動作確認したバージョンを ciel で入れます(`./setup.sh pdk` と `pdk enable` は、バージョンを指定しなければ、family の組み込みの
 プロファイルから取ります):
@@ -82,7 +83,7 @@ PDK_VERSION=<open_pdks commit> ./setup.sh pdk
 
     ```sh
     pixi run ciel enable --pdk-family gf180mcu 792ef67037d74c8c51811eab3ce23cf793491296
-    pixi run ciel enable --pdk-family ihp-sg13 89d42ee6d2fd9b50b86a1aada6fee6673c3e6008
+    pixi run ciel enable --pdk-family ihp-sg13 e73adb4045731ddec21634146d536380057f6a26
     ```
 
 `ihp-sg13` ファミリーを入れると、SG13G2 と SG13CMOS5L の両方が入ります。続けて:
@@ -492,8 +493,8 @@ PDK のファミリーごとに **プロファイル** があります。PDK の
 モデルのライブラリとそのコーナー、シミュレーションが読み込むコンパイル済みモデル、PCell のライブラリとそれを実行する環境、
 標準セル、まだ動かないことが書かれています。Undine はプロファイルを PDK の名前で、次にファミリーで選びます。
 
-Undine には SKY130、GF180MCU、IHP SG13G2、IHP SG13CMOS5L のプロファイルがあります。最初の 3 つは動作確認したバージョンの PDK
-で実行して確かめましたが、SG13CMOS5L のものはまだです。プロファイルのないファミリーの PDK には汎用のプロファイル
+Undine には SKY130、GF180MCU、IHP SG13G2、IHP SG13CMOS5L のプロファイルがあります。SG13CMOS5L の検証対象は
+`e73adb40` です。プロファイルのないファミリーの PDK には汎用のプロファイル
 *Unknown process* を使い、これは何も知りません。そうした PDK も一覧に出て、プロジェクトを固定することもできますが、DRC、LVS、
 シミュレーションのモデル、PCell は使えません。
 

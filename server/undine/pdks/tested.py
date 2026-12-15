@@ -26,7 +26,12 @@ TESTED: dict[str, dict[str, dict[str, tuple[bool, bool]]]] = {
     # the OSDI models at mos_tt / mos_ss / mos_ff; drc(full): M1.a in a cell and in the top cell, clean on sg13g2_inv_1,
     # with rules the KLayout deck's default run leaves out (M1.d, Gat.e minimum areas, LU.a / LU.b tap distances on a
     # lone PCell). SG13CMOS5L: its DRC deck runs, Magic DRC as SG13G2 (M1.a, in a test); not exercised otherwise
-    "ihp-sg13": {"1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)}},
+    "ihp-sg13": {
+        "1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
+        # SG13G2 on both tested commits. SG13CMOS5L on e73adb40: standard-cell GDS vs CDL,
+        # LV inverter from schematic and PCells, KLayout DRC/LVS, ngspice at mos_tt / mos_ss / mos_ff.
+        "1.1.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (True, True)},
+    },
 }
 
 
@@ -47,3 +52,8 @@ def flags(family: str, version: str, name: str) -> tuple[bool, bool]:
         return False, False
     newest = versions[sorted(versions, key=_key)[-1]]
     return False, newest.get(name, (False, False))[1]
+
+
+def exercised(variant: str, commit: str | None) -> bool:
+    """The IHP family also lists a commit tested only on SG13G2."""
+    return variant != "ihp-sg13cmos5l" or commit == "e73adb4045731ddec21634146d536380057f6a26"

@@ -1,5 +1,5 @@
 """GF180MCU and IHP SG13 with their real PDKs (skipped where they are not installed): the decks, Magic / Netgen and
-the models run the way the profiles say, on the PDKs' own inverter cells."""
+models and PCells run on the PDKs' inverters and a schematic-driven SG13CMOS5L inverter."""
 import json
 import os
 import shutil
@@ -14,8 +14,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from undine.agents import agent_tools as T  # noqa: E402
+from undine.pdks import tested
 from undine.store.project import pick_pdk
-from undine.simulation import simresults
+from undine.simulation import sim, simresults
 from undine import tools
 from undine.server.api import Server  # noqa: E402
 from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
@@ -31,7 +32,7 @@ CELLS = {
 
 def _setup(name):
     pdk = pick_pdk(PDKS, name)
-    if name == "ihp-sg13cmos5l" and pdk and pdk.version.startswith("89d42ee6"):
+    if pdk and not tested.exercised(name, pdk.commit):
         pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name} or KLayout is not installed")
@@ -126,13 +127,31 @@ def test_wafer_space_suite_runs_density_and_antenna_with_the_main_deck():
 def _stage_osdi(pdk):
     """Opt in to using the installed PDK's compiled models, keeping the test store isolated (conftest.py)."""
     root = os.environ.get("UNDINE_TEST_OSDI_ROOT")
-    if root and pdk.commit:
+    if root and pdk.commit and not all(f.is_file() for f in pdk.osdi_files()):
         source = Path(root) / pdk.commit / pdk.variant / "osdi"
         models = [source / f"{model}.osdi" for model in pdk.profile.osdi]
         if all(f.is_file() for f in models):
             pdk.osdi_dir.mkdir(parents=True, exist_ok=True)
             for f in models:
                 shutil.copyfile(f, pdk.osdi_dir / f.name)
+
+
+def test_ihp_osdi_staging_is_specific_to_the_commit_and_variant(tmp_path, fresh_store, monkeypatch):
+    from undine.pdks.pdk import Pdk
+    root = tmp_path / "compiled"
+    monkeypatch.setenv("UNDINE_TEST_OSDI_ROOT", str(root))
+    pdk = Pdk("ihp-sg13cmos5l", "ihp-sg13", "a" * 40, tmp_path / "pdk")
+    for commit, name in (("b" * 40, pdk.name), (pdk.commit, "ihp-sg13g2"), (pdk.commit, pdk.name)):
+        source = root / commit / name / "osdi"
+        source.mkdir(parents=True)
+        for m in pdk.profile.osdi:
+            (source / f"{m}.osdi").write_text(m)
+        (source / "extra.osdi").write_text("unused")
+        _stage_osdi(pdk)
+        if (commit, name) != (pdk.commit, pdk.name):
+            assert not pdk.osdi_dir.exists()
+    assert pdk.osdi_dir.is_relative_to(fresh_store)
+    assert {f.read_text() for f in pdk.osdi_dir.iterdir()} == set(pdk.profile.osdi)
 
 
 @pytest.mark.parametrize("name", ["ihp-sg13g2", "ihp-sg13cmos5l"])
@@ -186,3 +205,105 @@ def test_the_pdk_pcells_generate_devices_its_lvs_extracts(name, pcell_name, para
     devs = [x for x in (job.path / "extracted.cir").read_text().splitlines() if x.startswith("M")]
     assert len(devs) == 2 and all(model in d and f"W={w}" in d for d in devs), devs
     shutil.rmtree(root)
+
+
+@pytest.fixture
+def cmos5l(tmp_path):
+    pdk = pick_pdk(PDKS, "ihp-sg13cmos5l")
+    if not pdk or not tested.exercised(pdk.name, pdk.commit):
+        pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
+    if tools.xschem_library() is None:
+        pytest.skip("Xschem's devices library is not installed")
+    srv = Server(tmp_path / "projects", PDKS, [tmp_path])
+    srv.store.create("p", pdk.id).create_library("l")
+    ctx = T.ToolCtx(srv, "p", actor="agent:t")
+    assert not T.call(ctx, "open_changeset", {"title": "inverter", "reason": "test"})[1]
+
+    def call(tool, cell="inv", **args):
+        res, err = T.call(ctx, tool, {"lib": "l", "cell": cell, "reason": "inverter", **args})
+        assert not err, res
+        return json.loads(res)
+
+    call("create_cell", views=["schematic", "layout"])
+    for name, kind, y, w in (("MN", "nmos", 200, "1u"), ("MP", "pmos", 0, "2u")):
+        call("add_instance", symbol=f"sg13cmos5l_pr/sg13_lv_{kind}.sym", x=0, y=y,
+             params={"name": name, "w": w, "l": "0.13u"})
+    for i, (pin, kind) in enumerate((("in", "ipin"), ("out", "opin"), ("vdd", "iopin"), ("vss", "iopin"))):
+        call("add_instance", symbol=f"devices/{kind}.sym", x=-200, y=100 * i, params={"lab": pin})
+    call("connect_nets", nets={"in": ["MN:G", "MP:G"], "out": ["MN:D", "MP:D"],
+                               "vdd": ["MP:S", "MP:B"], "vss": ["MN:S", "MN:B"]}, style="label")
+    call("create_cell", views=["symbol"])
+    return pdk, srv, ctx, call
+
+
+def test_sg13cmos5l_inverter_dc(cmos5l):
+    pdk, srv, ctx, call = cmos5l
+    if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
+        pytest.skip("ngspice with OSDI is not installed")
+    _stage_osdi(pdk)
+    if not all(f.is_file() for f in pdk.osdi_files()):
+        pytest.skip("IHP OSDI models unavailable (pixi run osdi and set UNDINE_TEST_OSDI_ROOT)")
+    call("create_cell", "tb", views=["schematic"])
+    call("add_instance", "tb", symbol="l/inv/inv.sym", x=0, y=0, params={"name": "X1"})
+    for i, (source, value) in enumerate((("Vdd", "1.2"), ("Vin", "0"))):
+        call("add_instance", "tb", symbol="devices/vsource.sym", x=-200, y=150 * i,
+             params={"name": source, "value": value})
+    call("add_instance", "tb", symbol="devices/capa.sym", x=200, y=0, params={"name": "C1", "value": "5f"})
+    call("connect_nets", "tb", nets={"vdd": ["Vdd:p", "X1:vdd"], "in": ["Vin:p", "X1:in"],
+                                     "out": ["X1:out", "C1:p"], "0": ["Vdd:m", "Vin:m", "X1:vss", "C1:m"]},
+         style="label")
+    for corner in ("mos_tt", "mos_ss", "mos_ff"):
+        analysis = {"type": "dc", "source": "Vin", "start": "0", "stop": "1.2", "step": "0.01"}
+        job = srv.start_sim(ctx.work, "l", "tb", analysis, corner=corner)
+        while job.status()["state"] in ("queued", "running"):
+            time.sleep(0.2)
+        assert job.status()["state"] == "done", job.status()
+        vin, vout = simresults.trace(sim.read_raw(Path(job.raw_files()[0])), "out")
+        assert len(vin) == 121 and (vin[0], vin[-1]) == pytest.approx((0, 1.2))
+        assert corner in (job.path / "netlist.cir").read_text()
+        assert vout[0] > 0.9 * 1.2 and vout[-1] < 0.1 * 1.2, corner
+
+
+def test_sg13cmos5l_inverter_layout(cmos5l):
+    from undine.pdks import pcell
+    pdk, srv, ctx, call = cmos5l
+    if not pcell.python_exe() or not tools.find("klayout"):
+        pytest.skip("IHP PCell environment or KLayout is not installed")
+    assert pcell.available(pdk), pcell.unavailable_reason(pdk)
+    result = call("sync_layout")
+    assert sorted(result["added"]) == ["MN", "MP"], result
+    # Align the channels. Each source runs left to the Metal1 of its own PCell guard ring.
+    call("move_instance", instance="MP", dx=-0.52, dy=0)
+    for y, net in ((1.7, "vss"), (8.5, "vdd")):
+        call("add_box", layer="metal1", box=[-0.12, y - 0.12, 1.18, y + 0.12])
+        call("add_label", layer="metal1.label", text=net, x=0.7, y=y)
+    # Fan the gates out to the left and drains to the right before placing vias on two parallel tracks.
+    for net, x, bottom, top in (("in", 1.19, 0.85, 7.16), ("out", 1.90, 1.7, 8.5)):
+        left, right = (1.05, 1.5) if net == "in" else (1.65, 2.05)
+        for y in (bottom, top):
+            call("add_box", layer="metal1", box=[left, y - 0.15, right, y + 0.15])
+            call("add_via", x=x, y=y, from_layer="metal1", to_layer="metal2")
+        call("route", layer="metal2", **{"from": [x, bottom], "to": [x, top]})
+        call("add_label", layer="metal2.label", text=net, x=x, y=bottom)
+    drc = _wait(srv.start_drc(ctx.work, "l", "inv"))
+    assert drc["total"] == 0, drc
+    lvs = _wait(srv.start_lvs(ctx.work, "l", "inv"))
+    assert lvs["match"], lvs
+    # Open the drain connection only. The label stays on the lower via pad.
+    assert call("delete_shapes", layer="metal2", box=[1.75, 1.45, 2.05, 8.75])["deleted"] == 1
+    assert _wait(srv.start_lvs(ctx.work, "l", "inv"))["match"] is False
+
+
+def test_ihp_switching_variants_uses_the_right_pcell_library():
+    from undine.pdks import pcell
+    g2, c5 = (pick_pdk(PDKS, name) for name in ("ihp-sg13g2", "ihp-sg13cmos5l"))
+    if not g2 or not c5 or not tested.exercised(c5.name, c5.commit) or not pcell.python_exe():
+        pytest.skip("both IHP variants on e73adb40 and the PCell environment are needed")
+    for pdk, tech in ((g2, "sg13g2"), (c5, "sg13cmos5l"), (g2, "sg13g2")):
+        assert pcell.spec(pdk)["technology"] == tech
+        names = {c["name"] for c in pcell.catalog(pdk)}
+        assert {"nmos", "pmos"} <= names
+        assert ("cmim" in names) == (pdk is g2)
+        path, _, info = pcell.generate(pdk, "nmos", {"w": "1u", "l": "0.13u"})
+        assert info["bbox"][2] > info["bbox"][0]
+        shutil.rmtree(path.parent)

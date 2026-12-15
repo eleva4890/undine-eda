@@ -139,7 +139,7 @@ cd undine-eda
 <a id="other-pdks"></a>
 ### ほかの PDK
 
-GF180MCU、IHP SG13G2、SKY130 の別のバージョンも ciel で入れます。[PDK](../guide/pdks.ja.md) のページに、動作確認した
+GF180MCU、IHP SG13G2、SG13CMOS5L、SKY130 の別のバージョンも ciel で入れます。[PDK](../guide/pdks.ja.md) のページに、動作確認した
 バージョンとそれぞれで使えるもの、[入れ方](../guide/pdks.ja.md#installing-a-pdk)、プロジェクトが PDK を固定するしくみと
 別のバージョンへ移す方法があります。
 
