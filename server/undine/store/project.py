@@ -260,18 +260,21 @@ class PdkMove(tuple):
 
 def pick_pdk(pdks: dict[str, Pdk], spec: str, pinned: str | None = None) -> Pdk | None:
     """A PDK by id ("sky130A@8afc8346a57f") or by name ("sky130A"); for a name, the version undine.lock pins comes
-    first (`pinned`, a full commit: the pin does not move when another version becomes preferred), then a version
+    first (`pinned`, a commit or its prefix: the pin does not move when another version becomes preferred), then a version
     whose PCells Undine runs, of those a version Undine is tested with (the built-in profile's [[pdk]] tested =
     true, in profile order), then the order of discovery."""
-    from undine.pdks import profiledata
+    from undine.pdks import profiledata, tested
     # a copy: the server's rescan adds and removes PDKs while requests read the dict
     match = [x for x in list(pdks.values()) if x.id == spec or x.name == spec]
     pin = (pinned or "").lower()
 
     def priority(pdk: Pdk):
-        tested = profiledata.tested_commits(pdk.family)
-        rank = tested.index(pdk.version) if pdk.version in tested else len(tested)
-        return (pdk.id != spec, not (pin and pdk.version and pin.startswith(pdk.version.lower())),
+        commits = profiledata.tested_commits(pdk.family)
+        known = pdk.version in commits and tested.exercised(pdk.name, pdk.version)
+        rank = commits.index(pdk.version) if known else len(commits)
+        version = (pdk.version or "").lower()
+        pinned_version = pin and version and (pin.startswith(version) or version.startswith(pin))
+        return (pdk.id != spec, not pinned_version,
                 pcell.macros_dir(pdk) is None, rank)
 
     match.sort(key=priority)
@@ -372,6 +375,10 @@ class Project:
 
     @property
     def pdk(self) -> Pdk | None:
+        return self.resolve_pdk(self.pdks)
+
+    def resolve_pdk(self, pdks: dict[str, Pdk]) -> Pdk | None:
+        """Resolve the requirement and its lock against a snapshot, including during a rescan."""
         pid = self.meta.get("pdk")
         if not pid:
             return None
@@ -381,8 +388,11 @@ class Project:
             except deps.DepError:
                 pin = {}
             if pin.get("variant") == pid and pin.get("commit"):
-                return pick_pdk(self.pdks, pid, pin["commit"])
-        return pick_pdk(self.pdks, pid)      # an exact id, or a bare name
+                return pick_pdk(pdks, pid, pin["commit"])
+            locked = pin.get("id")
+            if isinstance(locked, str) and locked.startswith(pid + "@"):
+                return pdks.get(locked)          # format 1 only records the exact id
+        return pick_pdk(pdks, pid)      # an exact id, or a bare name
 
     def _refuse_incompatible(self, lock: dict | None, new: Pdk) -> None:
         """IncompatiblePdk when a package the lock pins does not accept `new` (compat.locked_incompatible, the
