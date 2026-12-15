@@ -46,5 +46,6 @@ capacitance or resistance would help distinguish an extraction issue from a mode
 ## Not covered (yet)
 
 - SG13CMOS5L on `89d42ee6`, whole-chip density, shuttle pin and power rules, and Tiny Tapeout precheck.
-- Analog extraction accuracy. Initial reports in the issue include a missing `cap_cmomf` device and a length
-  discrepancy for folded `rhigh` in Magic. Reproduce each with pinned tool and PDK versions before relying on PEX.
+- Analog extraction accuracy. Issue #57 reports that Magic missed a `cap_cmomf` device, misread the length of
+  folded `rhigh`, and extracted a MOSCAP as an LV NMOS. Reproduce each with pinned tool and PDK versions
+  before relying on PEX.
