@@ -50,6 +50,7 @@ def _run(jobs: Jobs, job: Job, argv: list[str], summarize, result: str) -> None:
     """Runs a check's tool (a Process, `jobs`' step) and records how it ended (record: never over a cancel); then lets
     go of the job (untrack), so that a cancel of what its tool left running stops that (Jobs.cancel)."""
     t0 = time.time()
+    rc = None
     try:
         if not jobs.record(job, state="running", started=t0):
             return
@@ -66,14 +67,21 @@ def _run(jobs: Jobs, job: Job, argv: list[str], summarize, result: str) -> None:
             return
         text = job.log(1000)
         # KLayout's LVS exits non-zero on a netlist mismatch but still writes the database
-        if rc != 0 and not (job.path / result).is_file():
+        report = None
+        if rc > 0 and result == "result.lvsdb" and (job.path / result).is_file():
+            candidate = summarize(job)
+            summary = candidate["summary"]
+            if not summary.get("error") and any(c["status"] != "Match" for c in summary["circuits"]):
+                report = candidate
+        if rc != 0 and report is None:
             err = next((l for l in reversed(text.splitlines()) if re.search(r"error|exception", l, re.I)), f"exit code {rc}")
             jobs.record(job, state="failed", rc=rc, error=err.strip()[:300], finished=time.time(), seconds=time.time() - t0)
         else:
-            jobs.record(job, state="done", rc=rc, finished=time.time(), seconds=time.time() - t0, **summarize(job),
+            jobs.record(job, state="done", rc=rc, finished=time.time(), seconds=time.time() - t0, **(report or summarize(job)),
                         **provenance.outputs(job.path))
     except Exception as e:
         jobs.record(job, state="failed", error=str(e), finished=time.time(),
+                    **({"rc": rc} if rc is not None else {}),
                     **({"timed_out": True} if isinstance(e, subprocess.TimeoutExpired) else {}))
     finally:
         _ended(jobs, job)
@@ -249,6 +257,8 @@ def drc_summary(path: Path) -> dict:
         n = c.num_items()
         total += n
         cats.append({"id": c.rdb_id(), "name": c.name(), "description": c.description, "count": n})
+    if not cats:
+        raise ValueError("no rule categories in the DRC report")
     cats.sort(key=lambda c: (-c["count"], c["name"]))
     return {"total": total, "categories": [c for c in cats if c["count"]], "rules": len(cats)}
 
@@ -416,6 +426,8 @@ def lvs_summary(path: Path) -> dict:
                          "nets_ok": nets["Match"], "nets_bad": nets["bad"]})
         if st != "Match":
             ok = False
+    if not circuits:
+        return {"match": False, "circuits": [], "error": "no circuit pairs in the LVS database"}
     unused: list[dict] = []
     pin_errors = _top_pin_errors(lvs, xref, path.with_name("input.gds"), unused, path.with_name("schematic.spice"))
     param_errors = _param_errors(xref, path.parent)

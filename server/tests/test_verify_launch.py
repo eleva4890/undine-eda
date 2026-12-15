@@ -81,3 +81,42 @@ def test_failed_setup_retains_artifacts_and_is_no_longer_active(runner, monkeypa
     assert status["error"] == ("input export failed" if failure == "export" else "worker launch failed")
     assert (path / "input.gds").read_bytes() == b"partial or complete exported design"
     assert status["id"] not in verify.LIVE and status["id"] not in runner.jobs.live
+
+
+def test_empty_lvs_cross_reference_is_not_a_match(tmp_path):
+    db = kdb.LayoutVsSchematic("TOP", 0.001)
+    db.extract_netlist()
+    db.reference = kdb.Netlist()
+    db.compare(kdb.NetlistComparer())
+    path = tmp_path / "result.lvsdb"
+    db.write(str(path))
+    result = verify.lvs_summary(path)
+    assert result["match"] is False and not result["circuits"] and result["error"]
+
+
+def test_empty_drc_report_is_not_clean(tmp_path):
+    path = tmp_path / "result.lyrdb"
+    verify.krdb.ReportDatabase("empty").save(str(path))
+    with pytest.raises(ValueError, match="no rule categories"):
+        verify.drc_summary(path)
+
+
+@pytest.mark.parametrize("result,summary,expected", [
+    ("result.lyrdb", {"total": 0, "rules": 1}, "failed"),
+    ("result.lvsdb", {"match": True, "circuits": [{"status": "Match"}]}, "failed"),
+    ("result.lvsdb", {"match": False, "circuits": []}, "failed"),
+    ("result.lvsdb", {"match": False, "circuits": [{"status": "NoMatch"}]}, "done"),
+])
+def test_nonzero_exit_with_a_report(tmp_path, result, summary, expected):
+    state = {}
+
+    def record(job, **values):
+        state.update(values)
+        return True
+
+    jobs = SimpleNamespace(record=record, step=lambda *a, **kw: SimpleNamespace(wait=lambda **kw: 1),
+                           untrack=lambda job: None)
+    job = SimpleNamespace(path=tmp_path, id="example", cancelled=False, log=lambda size: "exit code 1")
+    (tmp_path / result).touch()
+    verify._run(jobs, job, ["klayout"], lambda job: {"summary": summary}, result)
+    assert state["state"] == expected and state["rc"] == 1, state
