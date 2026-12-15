@@ -133,8 +133,8 @@ osdi = ["psp103", "psp103_nqs", "r3_cmc", "mosvar", "cap_cmomi", "cap_cmomf"]
 corners = ["mos_tt", "mos_ss", "mos_ff", "mos_sf", "mos_fs"]
 mismatch_section = "{corner}_mismatch"
 limits = [
-    "SG13CMOS5L requires IHP-Open-PDK e73adb40 or a compatible installation",
     "Magic extraction of cap_cmomf and folded rhigh has not been validated",
+    "Magic may extract MOSCAPs as LV NMOS transistors",
 ]
 
 # SG13G2's without metal5, via4, topmetal2, topvia2 and the MIM

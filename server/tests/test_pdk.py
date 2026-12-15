@@ -65,6 +65,9 @@ def test_ciel_puts_both_ihp_processes_under_one_family():
     from undine.pdks import profiledata
     current = replace(c5, version=profiledata.tested_commits("ihp-sg13")[0])
     assert current.public()["profile"]["verified"] and current.public()["profile"]["pcells"]
+    assert "e73adb40" in c5.public()["profile"]["limits"][0]
+    assert not any("e73adb40" in item for item in current.public()["profile"]["limits"])
+    assert any("MOSCAP" in item for item in current.public()["profile"]["limits"])
     assert not replace(c5, version="").public()["profile"]["verified"]
     assert pdkprofile.for_pdk("sky130B", "sky130").magic_file("sky130B") == "sky130B.magicrc"
     shutil.rmtree(root)

@@ -121,10 +121,12 @@ class Pdk:
     def public(self) -> dict:
         from undine.pdks import tested
         p = self.profile
-        verified = p.verified and tested.exercised(self.variant, self.commit)
+        warning = tested.revision_warning(self.variant, self.commit)
+        verified = p.verified and not warning
+        limits = ([warning] if warning else []) + list(p.limits)
         return {
             "profile": {"label": p.label, "verified": verified, "max_metal": p.max_metal,
-                        "magic": bool(p.magic_rc), "pcells": p.pcells, "limits": list(p.limits)},
+                        "magic": bool(p.magic_rc), "pcells": p.pcells, "limits": limits},
             "id": self.id,
             "name": self.name,
             "family": self.family,

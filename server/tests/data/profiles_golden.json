@@ -3500,8 +3500,8 @@
     "topmetal1.label"
    ],
    "limits": [
-    "SG13CMOS5L requires IHP-Open-PDK e73adb40 or a compatible installation",
-    "Magic extraction of cap_cmomf and folded rhigh has not been validated"
+    "Magic extraction of cap_cmomf and folded rhigh has not been validated",
+    "Magic may extract MOSCAPs as LV NMOS transistors"
    ],
    "lvs_elements": [],
    "stdcells": [
