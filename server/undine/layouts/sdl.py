@@ -543,7 +543,7 @@ def pcell_variant(pdk: Pdk, db: LayoutDB, name: str, params: dict, check: bool =
         ch = decl[k].get("choice_values")
         if ch and str(v) not in ch:
             raise ValueError(f"PCell {name}: {k} is one of {', '.join(map(str, ch))}, not {v!r}")
-    cname = pcell.cell_name(name, params)
+    cname = pcell.cell_name(name, params, pdk)
     have = db.layout.cell(cname)
     if have is None or have.is_ghost_cell():              # else generated before (its name holds the parameters' hash)
         path, cname, _ = pcell.generate(pdk, name, params)
@@ -776,7 +776,7 @@ class Sdl:
 
     def _expected_cell(self, d: dict) -> str | None:
         if d["kind"] == "pcell":
-            return pcell.cell_name(d["pcell"], d["params"]) + self._suffix(d)
+            return pcell.cell_name(d["pcell"], d["params"], self.pdk) + self._suffix(d)
         if d["kind"] == "cell":
             return d.get("layout_cell_expected") or d["symbol"]
         return None

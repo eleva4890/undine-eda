@@ -126,3 +126,47 @@ def test_a_worker_run_leaves_no_pycache_in_the_pcell_package(tmp_path):
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout.strip().splitlines()[-1]) == []
     assert not list(tmp_path.rglob("__pycache__"))
+
+
+def test_ihp_cell_identity_distinguishes_revisions_and_technologies(tmp_path):
+    from undine.pdks import profiledata
+    from undine.pdks.pdk import Pdk
+    from undine.layouts.sdl import Sdl
+    new, old = profiledata.tested_commits("ihp-sg13")[:2]
+    g2 = Pdk("ihp-sg13g2", "ihp-sg13", old, tmp_path)
+    updated = Pdk(g2.name, g2.family, new, tmp_path)
+    c5 = Pdk("ihp-sg13cmos5l", g2.family, new, tmp_path)
+    params = {"w": "1u", "l": "0.13u"}
+    dev = {"kind": "pcell", "pcell": "nmos", "params": params}
+    assert pcell.cell_name("nmos", params, g2) == pcell.cell_name("nmos", params)
+    layouts = [Sdl(p, None, tmp_path / "inv.sch", None) for p in (g2, updated, c5)]
+    for i, source in enumerate(layouts):
+        pieces = [{"cell": source._expected_cell(dev)}]
+        for j, dest in enumerate(layouts):
+            assert dest._state(dev, pieces)[0] == ("ok" if i == j else "stale")
+
+
+def test_ihp_switch_reuses_only_the_matching_geometry(tmp_path):
+    from installed_pdks import installed_pdks
+    from undine.layouts import sdl
+    from undine.server.api import Server
+    from undine.pdks import tested
+    pdks = installed_pdks()
+    g2, c5 = (pick_pdk(pdks, name) for name in ("ihp-sg13g2", "ihp-sg13cmos5l"))
+    if not g2 or not c5 or not tested.exercised(c5.name, c5.commit) or not pcell.python_exe():
+        pytest.skip("both IHP variants on e73adb40 and the PCell environment are needed")
+    srv = Server(tmp_path / "projects", pdks, [tmp_path])
+    project = srv.store.create("p", g2.id)
+    project.create_library("lib")
+    names = []
+    for pdk in (g2, c5, g2):
+        project.set_pdk(pdk.id)
+        srv.dbs.clear()   # reopen the same library as the set-pdk endpoint does
+        db = srv.db("p", "lib")
+        name = sdl.pcell_variant(db.pdk, db, "nmos", {"w": "1u", "l": "0.13u"})
+        names.append(name)
+        meta = next(m for m in db.cell(name).each_meta_info() if m.name == sdl.PCELL_META)
+        info = json.loads(meta.value)
+        assert info["pdk"] == pdk.id and info["technology"] == pdk.name.removeprefix("ihp-")
+        assert info["commit"] == pdk.commit
+    assert names[0] == names[2] != names[1]

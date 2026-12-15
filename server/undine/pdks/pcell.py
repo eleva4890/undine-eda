@@ -134,8 +134,21 @@ def gen_version(pcell: str, params: dict) -> int:
     return GEN_VERSION
 
 
-def cell_name(pcell: str, params: dict) -> str:
-    h = hashlib.sha1(json.dumps([gen_version(pcell, params), params], sort_keys=True).encode()).hexdigest()[:6]
+def _origin(pdk: Pdk | None) -> dict:
+    """IHP variants share PCell names and a KLayout library name, but not the technology."""
+    if not pdk or getattr(pdk, "family", None) != "ihp-sg13":
+        return {}
+    lib = _profile(pdk).pcell_lib
+    return {"pdk": pdk.id, "technology": lib.technology if lib else None, "commit": pdk.commit}
+
+
+def cell_name(pcell: str, params: dict, pdk: Pdk | None = None) -> str:
+    key = [gen_version(pcell, params), params]
+    origin = _origin(pdk)
+    # Keep the original SG13G2 names for projects pinned to the first supported release.
+    if origin and origin["pdk"] != "ihp-sg13g2@89d42ee6d2fd":
+        key.append(origin)
+    h = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
     base = str(params.get("type") or pcell)
     keys = [k for k in ("w", "l", "nf", "len", "w_gate", "l_gate", "ng") if k in params]
     return "_".join([base] + [f"{k}{_slug(params[k])}" for k in keys] + [h])
@@ -148,9 +161,9 @@ def generate(pdk: Pdk, pcell: str, params: dict) -> tuple[Path, str, dict]:
         raise RuntimeError(why)
     if pcell not in {p["name"] for p in catalog(pdk)}:
         raise KeyError(f"no PCell {pcell}")
-    name = cell_name(pcell, params)
+    name = cell_name(pcell, params, pdk)
     tmp = Path(tempfile.mkdtemp(prefix="undine-pcell-")) / f"{name}.oas"
-    out = _run(spec(pdk), ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()
+    out = _run({**spec(pdk), "origin": _origin(pdk)}, ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()
     info = json.loads(out[-1])
     if info["bbox"][0] > info["bbox"][2]:
         raise RuntimeError(f"PCell {pcell} produced no geometry for {params}")

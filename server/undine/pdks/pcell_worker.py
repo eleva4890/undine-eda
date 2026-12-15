@@ -118,7 +118,8 @@ def main() -> None:
         if b.empty():
             lines = [x for x in said.getvalue().splitlines() if x.strip()]
             sys.exit(f"PCell {name} produced no geometry for {params}" + (f": {lines[-1].strip()}" if lines else ""))
-        flat.add_meta_info(pya.LayoutMetaInfo("undine.pdks.pcell", json.dumps({"pcell": name, "params": params}), None, True))
+        meta = {"pcell": name, "params": params, **spec.get("origin", {})}
+        flat.add_meta_info(pya.LayoutMetaInfo("undine.pdks.pcell", json.dumps(meta), None, True))
         target.write(dest)
         print(json.dumps({"cell": cellname, "bbox": [b.left, b.bottom, b.right, b.top], "dbu": ly.dbu}))
 
