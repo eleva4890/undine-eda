@@ -1,4 +1,4 @@
-"""GF180MCU and IHP SG13G2 with their real PDKs (skipped where they are not installed): the decks, Magic / Netgen and
+"""GF180MCU and IHP SG13 with their real PDKs (skipped where they are not installed): the decks, Magic / Netgen and
 the models run the way the profiles say, on the PDKs' own inverter cells."""
 import json
 import os
@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from undine.agents import agent_tools as T  # noqa: E402
+from undine.store.project import pick_pdk
 from undine.simulation import simresults
 from undine import tools
 from undine.server.api import Server  # noqa: E402
@@ -21,11 +22,17 @@ from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
 from test_simresults import _tb  # noqa: E402
 
 PDKS = discover(default_pdk_roots())
-CELLS = {"gf180mcuD": ("gf180mcu_fd_sc_mcu7t5v0", "gf180mcu_fd_sc_mcu7t5v0__inv_1"), "ihp-sg13g2": ("sg13g2_stdcell", "sg13g2_inv_1")}
+CELLS = {
+    "gf180mcuD": ("gf180mcu_fd_sc_mcu7t5v0", "gf180mcu_fd_sc_mcu7t5v0__inv_1"),
+    "ihp-sg13g2": ("sg13g2_stdcell", "sg13g2_inv_1"),
+    "ihp-sg13cmos5l": ("sg13cmos5l_stdcell", "sg13cmos5l_inv_1"),
+}
 
 
 def _setup(name):
-    pdk = next((p for p in PDKS.values() if p.name == name), None)
+    pdk = pick_pdk(PDKS, name)
+    if name == "ihp-sg13cmos5l" and pdk and pdk.version.startswith("89d42ee6"):
+        pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name} or KLayout is not installed")
     lib, cell = CELLS[name]
@@ -53,7 +60,7 @@ def _wait(job):
     return st["summary"]
 
 
-@pytest.mark.parametrize("name", ["gf180mcuD", "ihp-sg13g2"])
+@pytest.mark.parametrize("name", list(CELLS))
 def test_the_pdk_decks_check_and_compare_its_inverter(name):
     root, srv, pdk, cell = _setup(name)
     drc = _wait(srv.start_drc("p", "l", cell))
@@ -61,7 +68,8 @@ def test_the_pdk_decks_check_and_compare_its_inverter(name):
     assert {c["name"] for c in drc["categories"]} <= {"DF.13_MV", "DF.14_MV"}, drc
     # the LVS readers take devices as M (what the symbols' lvs_format writes): IHP's CDL; for GF180 the cell's netlist with
     # the wells as the deck extracts them (substrate SUB, the n-well a net of its own: taps come from tap cells)
-    if name == "ihp-sg13g2":
+    if pdk.family == "ihp-sg13":
+        assert drc["total"] == 0, drc
         lib = CELLS[name][0]
         cdl = (pdk.root / "libs.ref" / lib / "cdl" / f"{lib}.cdl").read_text()
         sub = cdl[cdl.index(f".SUBCKT {cell} "):]
@@ -71,7 +79,7 @@ def test_the_pdk_decks_check_and_compare_its_inverter(name):
                "M1 ZN I VDD nw pfet_05v0 W=1.22e-06 L=5e-07\n.ENDS\n")
     (root / "ref.spice").write_text(ref)
     assert _wait(srv.start_lvs("p", "l", cell, schematic_file=str(root / "ref.spice")))["match"]
-    if tools.find("magic") and tools.find("netgen"):
+    if name != "ihp-sg13cmos5l" and tools.find("magic") and tools.find("netgen"):
         assert _wait(srv.start_magic_drc("p", "l", cell))["total"] == 0
         assert _wait(srv.start_netgen_lvs("p", "l", cell, schematic_file=str(root / "inv.spice")))["match"]
     shutil.rmtree(root)
@@ -127,17 +135,18 @@ def _stage_osdi(pdk):
                 shutil.copyfile(f, pdk.osdi_dir / f.name)
 
 
-def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner():
+@pytest.mark.parametrize("name", ["ihp-sg13g2", "ihp-sg13cmos5l"])
+def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner(name):
     if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
         pytest.skip("ngspice with OSDI is not installed (pixi run ngspice)")
-    root, srv, pdk, _ = _setup("ihp-sg13g2")
+    root, srv, pdk, _ = _setup(name)
     _stage_osdi(pdk)
     if not all(f.is_file() for f in pdk.osdi_files()):
         shutil.rmtree(root)
         pytest.skip("IHP's Verilog-A models are unavailable (pixi run osdi and set UNDINE_TEST_OSDI_ROOT)")
     ctx = _tb(srv, "tb", [("devices/vsource.sym", 0, {"name": "V1", "value": "1.2"}),
                           ("devices/res.sym", 100, {"name": "R1", "value": "10k"}),
-                          ("sg13g2_pr/sg13_lv_nmos.sym", 200, {"name": "M1", "w": "1u", "l": "0.13u"})],
+                          (f"{name.removeprefix('ihp-')}_pr/sg13_lv_nmos.sym", 200, {"name": "M1", "w": "1u", "l": "0.13u"})],
               {"vdd": ["V1:p", "R1:P", "M1:G"], "d": ["R1:M", "M1:D"], "0": ["V1:m", "M1:S", "M1:B"]})
     res, err = T.call(ctx, "run_simulation", {"lib": "l", "cell": "tb", "analysis": {"type": "op"}, "signals": ["d"]})
     assert not err, res

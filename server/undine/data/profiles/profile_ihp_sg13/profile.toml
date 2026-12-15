@@ -111,8 +111,7 @@ generator = "ihp_stack@1"
 thin = 5
 tops = ["topmetal1", "topmetal2"]
 
-# SG13CMOS5L: the same front end with four thin metals and one thick one. Its DRC deck runs; the PDK has no LVS runset
-# and no cell libraries yet.
+# SG13CMOS5L on e73adb40: four thin metals and one thick metal. Only this revision is exercised for CMOS5L.
 [[profile]]
 name = "ihp-sg13cmos5l"
 label = "IHP SG13CMOS5L"
@@ -122,15 +121,19 @@ max_metal = "topmetal1"
 klayout_dir = "tech"
 drc_klayout = ["ihp-sg13cmos5l.drc"]
 drc_switches = "negated"
+lvs_klayout = ["sg13cmos5l.lvs"]
+erc_tap = [["diff", "psd", "-nwell"], ["diff", "nwell", "-psd"]]
+pin_label_layers = ["metal1.label", "metal2.label", "metal3.label", "metal4.label", "topmetal1.label"]
+stdcells = [['sg13cmos5l_\w+', "sg13cmos5l_stdcell"]]
 magic_rc = "{name}.magicrc"
 netgen_setup = "{name}_setup.tcl"
 model_lib = "libs.tech/ngspice/models/cornerMOSlv.lib"
 osdi = ["psp103", "psp103_nqs", "r3_cmc", "mosvar", "cap_cmomi", "cap_cmomf"]
 corners = ["mos_tt", "mos_ss", "mos_ff", "mos_sf", "mos_fs"]
-mismatch_section = "{corner}_mismatch"                 # as SG13G2 (not exercised)
+mismatch_section = "{corner}_mismatch"
 limits = [
-    "no KLayout LVS runset in the PDK", "no standard cells or device symbols in the PDK",
-    "simulation set up as for SG13G2 but not exercised",
+    "SG13CMOS5L requires IHP-Open-PDK e73adb40 or a compatible installation",
+    "Magic extraction of cap_cmomf and folded rhigh has not been validated",
 ]
 
 # SG13G2's without metal5, via4, topmetal2, topvia2 and the MIM

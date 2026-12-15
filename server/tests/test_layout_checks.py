@@ -634,7 +634,7 @@ def _other(name: str):
 @pytest.mark.parametrize("name, metal1, rule, inv", [
     ("gf180mcuD", (34, 0), "M1.1", "gf180mcu_fd_sc_mcu7t5v0__inv_1"),
     ("ihp-sg13g2", (8, 0), "M1.a", "sg13g2_inv_1"),
-    ("ihp-sg13cmos5l", (8, 0), "M1.a", None)])                    # no standard cells in that PDK
+    ("ihp-sg13cmos5l", (8, 0), "M1.a", None)])                    # keep the metal1 check on older installations too
 def test_magic_drc_of_gf180_and_ihp(name, metal1, rule, inv):
     """Magic's drc(full) runs where the profile has a Magic tech (magic_drc): metal1 0.1 um wide in a sub-cell placed at
     10, 10 and in the top cell is found twice, each where it is, beside the PDK's inverter, which is clean."""

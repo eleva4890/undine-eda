@@ -3393,7 +3393,9 @@
    },
    "drc_switches": "negated",
    "drc_extra": [],
-   "lvs_klayout": [],
+   "lvs_klayout": [
+    "sg13cmos5l.lvs"
+   ],
    "lvs_options": {
     "dict": []
    },
@@ -3403,7 +3405,18 @@
    "magic_rc": "{name}.magicrc",
    "magic_drc": true,
    "magic_maskhints": [],
-   "erc_tap": [],
+   "erc_tap": [
+    [
+     "diff",
+     "psd",
+     "-nwell"
+    ],
+    [
+     "diff",
+     "nwell",
+     "-psd"
+    ]
+   ],
    "mims": [],
    "net_labels": [],
    "netgen_setup": "{name}_setup.tcl",
@@ -3438,14 +3451,24 @@
     "poly",
     "diff"
    ],
-   "pin_label_layers": [],
+   "pin_label_layers": [
+    "metal1.label",
+    "metal2.label",
+    "metal3.label",
+    "metal4.label",
+    "topmetal1.label"
+   ],
    "limits": [
-    "no KLayout LVS runset in the PDK",
-    "no standard cells or device symbols in the PDK",
-    "simulation set up as for SG13G2 but not exercised"
+    "SG13CMOS5L requires IHP-Open-PDK e73adb40 or a compatible installation",
+    "Magic extraction of cap_cmomf and folded rhigh has not been validated"
    ],
    "lvs_elements": [],
-   "stdcells": [],
+   "stdcells": [
+    [
+     "sg13cmos5l_\\w+",
+     "sg13cmos5l_stdcell"
+    ]
+   ],
    "stdcell_gds": "libs.ref/{lib}/gds/{lib}.gds",
    "stdcell_spice": [
     "libs.ref/{lib}/spice/{lib}.spice",
