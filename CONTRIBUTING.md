@@ -142,6 +142,11 @@ tool or a PDK is missing, so a clean run on a machine without them does not cove
 PDKs and tools you ran with. `UNDINE_SLOW_TESTS=1` adds the slow comparison of the SKY130 model libraries (about ten
 minutes). LibreLane runs are not part of the suite.
 
+For IHP simulations, run `pixi run osdi`, then set `UNDINE_TEST_OSDI_ROOT` to the store's `build` directory
+(by default `~/.undine/store/build`). The tests copy only the models for the selected commit and variant into
+their temporary store. To exercise two IHP releases, run the tests once with each release on its own under
+`PDK_ROOT` (check also for installations under `~/.ciel` and `~/.volare`).
+
 Add a test with each fix and feature. Tests live in `server/tests/test_<area>.py`; a test that needs a tool or a PDK
 uses `pytest.mark.skipif` with a reason that says what is missing, like the existing ones.
 

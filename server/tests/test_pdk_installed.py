@@ -1,6 +1,7 @@
 """GF180MCU and IHP SG13G2 with their real PDKs (skipped where they are not installed): the decks, Magic / Netgen and
 the models run the way the profiles say, on the PDKs' own inverter cells."""
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -114,13 +115,26 @@ def test_wafer_space_suite_runs_density_and_antenna_with_the_main_deck():
     shutil.rmtree(root)
 
 
+def _stage_osdi(pdk):
+    """Opt in to using the installed PDK's compiled models, keeping the test store isolated (conftest.py)."""
+    root = os.environ.get("UNDINE_TEST_OSDI_ROOT")
+    if root and pdk.commit:
+        source = Path(root) / pdk.commit / pdk.variant / "osdi"
+        models = [source / f"{model}.osdi" for model in pdk.profile.osdi]
+        if all(f.is_file() for f in models):
+            pdk.osdi_dir.mkdir(parents=True, exist_ok=True)
+            for f in models:
+                shutil.copyfile(f, pdk.osdi_dir / f.name)
+
+
 def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner():
     if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
         pytest.skip("ngspice with OSDI is not installed (pixi run ngspice)")
     root, srv, pdk, _ = _setup("ihp-sg13g2")
+    _stage_osdi(pdk)
     if not all(f.is_file() for f in pdk.osdi_files()):
         shutil.rmtree(root)
-        pytest.skip("IHP's Verilog-A models are not compiled (pixi run osdi)")
+        pytest.skip("IHP's Verilog-A models are unavailable (pixi run osdi and set UNDINE_TEST_OSDI_ROOT)")
     ctx = _tb(srv, "tb", [("devices/vsource.sym", 0, {"name": "V1", "value": "1.2"}),
                           ("devices/res.sym", 100, {"name": "R1", "value": "10k"}),
                           ("sg13g2_pr/sg13_lv_nmos.sym", 200, {"name": "M1", "w": "1u", "l": "0.13u"})],
