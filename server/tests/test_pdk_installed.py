@@ -19,15 +19,22 @@ from undine.store.project import pick_pdk
 from undine.simulation import sim, simresults
 from undine import tools
 from undine.server.api import Server  # noqa: E402
-from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
+from installed_pdks import installed_pdks  # noqa: E402
 from test_simresults import _tb  # noqa: E402
 
-PDKS = discover(default_pdk_roots())
+PDKS = installed_pdks()
 CELLS = {
     "gf180mcuD": ("gf180mcu_fd_sc_mcu7t5v0", "gf180mcu_fd_sc_mcu7t5v0__inv_1"),
     "ihp-sg13g2": ("sg13g2_stdcell", "sg13g2_inv_1"),
     "ihp-sg13cmos5l": ("sg13cmos5l_stdcell", "sg13cmos5l_inv_1"),
 }
+
+
+@pytest.mark.parametrize("pdk", [p for p in PDKS.values() if p.name == "ihp-sg13g2"], ids=lambda p: getattr(p, "id", "missing"))
+def test_ihp_selected_installation(pdk):
+    if prefix := os.environ.get("UNDINE_TEST_IHP_COMMIT"):
+        assert pdk.commit.startswith(prefix.strip().lower())
+    assert all(p.commit == pdk.commit for p in PDKS.values() if p.family == "ihp-sg13")
 
 
 def _setup(name):
@@ -61,10 +68,19 @@ def _wait(job):
     return st["summary"]
 
 
+def _check_inverter(job, cell, lvs):
+    assert any(c["layout"].lower() == c["schematic"].lower() == cell.lower() and c["status"] == "Match"
+               for c in lvs["circuits"]), lvs
+    devices = [s for s in (job.path / "extracted.cir").read_text().splitlines() if s.startswith("M")]
+    assert sorted(s.split()[5] for s in devices) == ["sg13_lv_nmos", "sg13_lv_pmos"], devices
+
+
 @pytest.mark.parametrize("name", list(CELLS))
 def test_the_pdk_decks_check_and_compare_its_inverter(name):
     root, srv, pdk, cell = _setup(name)
-    drc = _wait(srv.start_drc("p", "l", cell))
+    drc_job = srv.start_drc("p", "l", cell)
+    drc = _wait(drc_job)
+    assert drc_job.status()["rc"] == 0 and drc["rules"] > 0
     # a lone standard cell has no well taps (they come from tap cells in a row); anything else is a profile mistake
     assert {c["name"] for c in drc["categories"]} <= {"DF.13_MV", "DF.14_MV"}, drc
     # the LVS readers take devices as M (what the symbols' lvs_format writes): IHP's CDL; for GF180 the cell's netlist with
@@ -79,7 +95,13 @@ def test_the_pdk_decks_check_and_compare_its_inverter(name):
         ref = (f".SUBCKT {cell} I ZN VDD VSS SUB\nM0 ZN I VSS SUB nfet_05v0 W=8.2e-07 L=6e-07\n"
                "M1 ZN I VDD nw pfet_05v0 W=1.22e-06 L=5e-07\n.ENDS\n")
     (root / "ref.spice").write_text(ref)
-    assert _wait(srv.start_lvs("p", "l", cell, schematic_file=str(root / "ref.spice")))["match"]
+    job = srv.start_lvs("p", "l", cell, schematic_file=str(root / "ref.spice"))
+    lvs = _wait(job)
+    assert lvs["match"], lvs
+    if pdk.family == "ihp-sg13":
+        _check_inverter(job, cell, lvs)
+    if name == "ihp-sg13cmos5l" and tools.find("magic"):
+        assert _wait(srv.start_magic_drc("p", "l", cell))["total"] == 0
     if name != "ihp-sg13cmos5l" and tools.find("magic") and tools.find("netgen"):
         assert _wait(srv.start_magic_drc("p", "l", cell))["total"] == 0
         assert _wait(srv.start_netgen_lvs("p", "l", cell, schematic_file=str(root / "inv.spice")))["match"]
@@ -127,13 +149,30 @@ def test_wafer_space_suite_runs_density_and_antenna_with_the_main_deck():
 def _stage_osdi(pdk):
     """Opt in to using the installed PDK's compiled models, keeping the test store isolated (conftest.py)."""
     root = os.environ.get("UNDINE_TEST_OSDI_ROOT")
-    if root and pdk.commit and not all(f.is_file() for f in pdk.osdi_files()):
+    if root and not pdk.commit:
+        pytest.fail(f"UNDINE_TEST_OSDI_ROOT requires a versioned PDK: {pdk.id}")
+    if root:
         source = Path(root) / pdk.commit / pdk.variant / "osdi"
         models = [source / f"{model}.osdi" for model in pdk.profile.osdi]
-        if all(f.is_file() for f in models):
-            pdk.osdi_dir.mkdir(parents=True, exist_ok=True)
-            for f in models:
-                shutil.copyfile(f, pdk.osdi_dir / f.name)
+        if missing := [f.name for f in models if not f.is_file()]:
+            pytest.fail(f"missing OSDI models in {source}: {missing}")
+        pdk.osdi_dir.mkdir(parents=True, exist_ok=True)
+        for f in models:
+            shutil.copyfile(f, pdk.osdi_dir / f.name)
+
+
+@pytest.fixture
+def isolated_spice_home(tmp_path, monkeypatch):
+    # ngspice inherits ~/.spiceinit, which may load unrelated OSDI models.
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+
+def _check_ihp_models(path, pdk, corner):
+    lines = (path / ".spiceinit").read_text().splitlines()
+    assert [s for s in lines if s.lower().lstrip().startswith("osdi ")] == [f"osdi '{f}'" for f in pdk.osdi_files()]
+    if os.environ.get("UNDINE_TEST_OSDI_ROOT"):
+        assert all(f.parent == pdk.osdi_dir for f in pdk.osdi_files())
+    assert f".lib {pdk.root / pdk.profile.model_lib} {corner}" in (path / "netlist.cir").read_text().splitlines()
 
 
 def test_ihp_osdi_staging_is_specific_to_the_commit_and_variant(tmp_path, fresh_store, monkeypatch):
@@ -147,15 +186,18 @@ def test_ihp_osdi_staging_is_specific_to_the_commit_and_variant(tmp_path, fresh_
         for m in pdk.profile.osdi:
             (source / f"{m}.osdi").write_text(m)
         (source / "extra.osdi").write_text("unused")
-        _stage_osdi(pdk)
         if (commit, name) != (pdk.commit, pdk.name):
+            with pytest.raises(pytest.fail.Exception, match="missing OSDI"):
+                _stage_osdi(pdk)
             assert not pdk.osdi_dir.exists()
+        else:
+            _stage_osdi(pdk)
     assert pdk.osdi_dir.is_relative_to(fresh_store)
     assert {f.read_text() for f in pdk.osdi_dir.iterdir()} == set(pdk.profile.osdi)
 
 
 @pytest.mark.parametrize("name", ["ihp-sg13g2", "ihp-sg13cmos5l"])
-def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner(name):
+def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner(name, isolated_spice_home):
     if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
         pytest.skip("ngspice with OSDI is not installed (pixi run ngspice)")
     root, srv, pdk, _ = _setup(name)
@@ -171,14 +213,14 @@ def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner(name):
     assert not err, res
     res = json.loads(res)
     assert "mos_tt corner" in res["notes"][0]
+    _check_ihp_models(srv.project(ctx.work).path / "runs" / res["job"], pdk, "mos_tt")
     vd = {"mos_tt": res["node_voltages"]["d"]}
     for corner in ("mos_ss", "mos_ff"):
         job = srv.start_sim(ctx.work, "l", "tb", {"type": "op"}, corner=corner)
         while job.status()["state"] in ("queued", "running"):
             time.sleep(0.2)
         assert job.status()["state"] == "done", job.status()
-        init = (job.path / ".spiceinit").read_text()
-        assert all(f"osdi '{f}'" in init for f in pdk.osdi_files()), init
+        _check_ihp_models(job.path, pdk, corner)
         vd[corner] = simresults.summary(job, ["d"])["node_voltages"]["d"]
     assert vd["mos_ff"] < vd["mos_tt"] < vd["mos_ss"] < 1.2, vd
     shutil.rmtree(root)
@@ -236,7 +278,7 @@ def cmos5l(tmp_path):
     return pdk, srv, ctx, call
 
 
-def test_sg13cmos5l_inverter_dc(cmos5l):
+def test_sg13cmos5l_inverter_dc(cmos5l, isolated_spice_home):
     pdk, srv, ctx, call = cmos5l
     if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
         pytest.skip("ngspice with OSDI is not installed")
@@ -260,7 +302,7 @@ def test_sg13cmos5l_inverter_dc(cmos5l):
         assert job.status()["state"] == "done", job.status()
         vin, vout = simresults.trace(sim.read_raw(Path(job.raw_files()[0])), "out")
         assert len(vin) == 121 and (vin[0], vin[-1]) == pytest.approx((0, 1.2))
-        assert corner in (job.path / "netlist.cir").read_text()
+        _check_ihp_models(job.path, pdk, corner)
         assert vout[0] > 0.9 * 1.2 and vout[-1] < 0.1 * 1.2, corner
 
 
@@ -287,11 +329,17 @@ def test_sg13cmos5l_inverter_layout(cmos5l):
         call("add_label", layer="metal2.label", text=net, x=x, y=bottom)
     drc = _wait(srv.start_drc(ctx.work, "l", "inv"))
     assert drc["total"] == 0, drc
-    lvs = _wait(srv.start_lvs(ctx.work, "l", "inv"))
+    job = srv.start_lvs(ctx.work, "l", "inv")
+    lvs = _wait(job)
     assert lvs["match"], lvs
+    _check_inverter(job, "inv", lvs)
     # Open the drain connection only. The label stays on the lower via pad.
     assert call("delete_shapes", layer="metal2", box=[1.75, 1.45, 2.05, 8.75])["deleted"] == 1
-    assert _wait(srv.start_lvs(ctx.work, "l", "inv"))["match"] is False
+    mismatch = _wait(srv.start_lvs(ctx.work, "l", "inv"))
+    assert mismatch["match"] is False and any(c["nets_bad"] for c in mismatch["circuits"]), mismatch
+    call("add_box", layer="metal1", box=[10, 0, 10.1, 2])
+    bad = _wait(srv.start_drc(ctx.work, "l", "inv"))
+    assert "M1.a" in {c["name"] for c in bad["categories"]}, bad
 
 
 def test_ihp_switching_variants_uses_the_right_pcell_library():
@@ -304,6 +352,8 @@ def test_ihp_switching_variants_uses_the_right_pcell_library():
         names = {c["name"] for c in pcell.catalog(pdk)}
         assert {"nmos", "pmos"} <= names
         assert ("cmim" in names) == (pdk is g2)
+        if pdk is c5:
+            assert names.isdisjoint({"isolbox", "cmim", "rfcmim", "npn13G2", "npn13G2L", "npn13G2V"})
         path, _, info = pcell.generate(pdk, "nmos", {"w": "1u", "l": "0.13u"})
         assert info["bbox"][2] > info["bbox"][0]
         shutil.rmtree(path.parent)

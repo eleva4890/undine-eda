@@ -144,8 +144,18 @@ minutes). LibreLane runs are not part of the suite.
 
 For IHP simulations, run `pixi run osdi`, then set `UNDINE_TEST_OSDI_ROOT` to the store's `build` directory
 (by default `~/.undine/store/build`). The tests copy only the models for the selected commit and variant into
-their temporary store. To exercise two IHP releases, run the tests once with each release on its own under
-`PDK_ROOT` (check also for installations under `~/.ciel` and `~/.volare`).
+their temporary store. A missing model in an explicitly selected build directory fails the test. Set
+`UNDINE_TEST_IHP_COMMIT` to a unique installed commit prefix to select the same revision across all the IHP
+integration tests, including installations under `~/.ciel` and `~/.volare`. A missing or ambiguous revision is an error.
+
+```sh
+export UNDINE_TEST_OSDI_ROOT="${UNDINE_STORE:-${UNDINE_HOME:-$HOME/.undine}/store}/build"
+for rev in 89d42ee6 e73adb40; do
+    UNDINE_TEST_IHP_COMMIT="$rev" pixi run python -m pytest -v -rs server/tests -k 'sg13g2 or sg13cmos5l or test_ihp_' || exit 1
+done
+```
+
+The SG13CMOS5L integration cases require `e73adb40`. Check the skip reasons for missing tools before reporting coverage.
 
 Add a test with each fix and feature. Tests live in `server/tests/test_<area>.py`; a test that needs a tool or a PDK
 uses `pytest.mark.skipif` with a reason that says what is missing, like the existing ones.

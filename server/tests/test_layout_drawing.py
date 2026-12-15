@@ -19,9 +19,9 @@ from undine import tools  # noqa: E402
 from undine.agents import agent_tools as T  # noqa: E402
 from undine.layouts import connectivity, drawing  # noqa: E402
 from undine.pdks import pcell, pdkprofile  # noqa: E402
-from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
+from installed_pdks import installed_pdks  # noqa: E402
 
-SKY = next((p for p in discover(default_pdk_roots()).values() if p.name == "sky130A" and p.decks_dir), None)
+SKY = next((p for p in installed_pdks().values() if p.name == "sky130A" and p.decks_dir), None)
 needs_sky = pytest.mark.skipif(SKY is None, reason="sky130A is not installed")
 needs_drc = pytest.mark.skipif(SKY is None or not tools.find("klayout") or not tools.find("magic"),
                                reason="sky130A, KLayout or Magic is not installed")
@@ -434,7 +434,7 @@ def test_detours_are_simple_ways():
     assert ways == [[(0, 0), (0, -3), (10, -3), (10, 0)], [(0, 0), (0, 3), (10, 3), (10, 0)]]
 
 
-OTHERS = {p.name: p for p in discover(default_pdk_roots()).values() if p.name in ("gf180mcuD", "ihp-sg13g2") and p.decks_dir}
+OTHERS = {p.name: p for p in installed_pdks().values() if p.name in ("gf180mcuD", "ihp-sg13g2") and p.decks_dir}
 # what a lone cell breaks in their decks whatever is drawn: no substrate or well tap near its diffusion (rows of
 # standard cells get them from tap cells; these tools draw no taps on these PDKs)
 TAP_REACH = {"gf180mcuD": {"DF.13_LV", "DF.14_LV", "DF.13_MV", "DF.14_MV"}, "ihp-sg13g2": {"LU.a", "LU.b"}}

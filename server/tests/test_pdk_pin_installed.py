@@ -9,9 +9,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from undine.home import store_root  # noqa: E402
 from undine.pdks import pin  # noqa: E402
-from undine.pdks.pdk import default_pdk_roots, installs  # noqa: E402
+from installed_pdks import installed_pdks  # noqa: E402
 
-INSTALLS = installs(default_pdk_roots())
+INSTALLS = list(installed_pdks().values())
 
 
 @pytest.fixture(autouse=True)
