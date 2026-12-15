@@ -99,6 +99,7 @@ def test_empty_drc_report_is_not_clean(tmp_path):
     verify.krdb.ReportDatabase("empty").save(str(path))
     with pytest.raises(ValueError, match="no rule categories"):
         verify.drc_summary(path)
+    assert verify.drc_summary(path, allow_empty=True) == {"total": 0, "categories": [], "rules": 0}
 
 
 @pytest.mark.parametrize("result,summary,expected", [

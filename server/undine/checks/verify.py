@@ -154,7 +154,16 @@ def start_drc(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, cell
                 "-rd", f"report={job.path / 'result.lyrdb'}", "-rd", "thr=2", "-rd", "threads=2"]
         for k, v in rd.items():
             argv += ["-rd", f"{k}={v}"]
-        threading.Thread(target=_run, args=(jobs, job, argv, lambda j: {"summary": drc_summary(j.path / "result.lyrdb")}, "result.lyrdb"),
+
+        # These SKY130 decks call output() only when they find a violation.
+        sparse = deck in d["extra"] and deck in {
+            "met_min_ca_density.lydrc", "pin_label_purposes_overlapping_drawing.rb.drc", "zeroarea.rb.drc",
+        }
+
+        def summarize(j):
+            return {"summary": drc_summary(j.path / "result.lyrdb", allow_empty=sparse)}
+
+        threading.Thread(target=_run, args=(jobs, job, argv, summarize, "result.lyrdb"),
                          daemon=True).start()
     return job
 
@@ -249,7 +258,7 @@ def _load_rdb(path: Path) -> krdb.ReportDatabase:
     return db
 
 
-def drc_summary(path: Path) -> dict:
+def drc_summary(path: Path, *, allow_empty: bool = False) -> dict:
     db = _load_rdb(path)
     cats = []
     total = 0
@@ -257,7 +266,7 @@ def drc_summary(path: Path) -> dict:
         n = c.num_items()
         total += n
         cats.append({"id": c.rdb_id(), "name": c.name(), "description": c.description, "count": n})
-    if not cats:
+    if not cats and not allow_empty:
         raise ValueError("no rule categories in the DRC report")
     cats.sort(key=lambda c: (-c["count"], c["name"]))
     return {"total": total, "categories": [c for c in cats if c["count"]], "rules": len(cats)}
