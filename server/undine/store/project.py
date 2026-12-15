@@ -262,14 +262,19 @@ def pick_pdk(pdks: dict[str, Pdk], spec: str, pinned: str | None = None) -> Pdk 
     """A PDK by id ("sky130A@8afc8346a57f") or by name ("sky130A"); for a name, the version undine.lock pins comes
     first (`pinned`, a full commit: the pin does not move when another version becomes preferred), then a version
     whose PCells Undine runs, of those a version Undine is tested with (the built-in profile's [[pdk]] tested =
-    true), then the order of discovery."""
+    true, in profile order), then the order of discovery."""
     from undine.pdks import profiledata
     # a copy: the server's rescan adds and removes PDKs while requests read the dict
     match = [x for x in list(pdks.values()) if x.id == spec or x.name == spec]
     pin = (pinned or "").lower()
-    match.sort(key=lambda x: (x.id != spec, not (pin and x.version and pin.startswith(str(x.version).lower())),
-                              pcell.macros_dir(x) is None,
-                              not x.version or x.version not in profiledata.tested_commits(x.family)))
+
+    def priority(pdk: Pdk):
+        tested = profiledata.tested_commits(pdk.family)
+        rank = tested.index(pdk.version) if pdk.version in tested else len(tested)
+        return (pdk.id != spec, not (pin and pdk.version and pin.startswith(pdk.version.lower())),
+                pcell.macros_dir(pdk) is None, rank)
+
+    match.sort(key=priority)
     return match[0] if match else None
 
 

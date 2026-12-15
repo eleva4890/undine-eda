@@ -305,7 +305,8 @@ def _cli(*argv: str) -> tuple[int, str]:
 def test_tested_commits_come_from_the_builtin_profiles():
     assert profiledata.tested_commits("sky130") == ("8afc8346a57fe1ab7934ba5a6056ea8b43078e71",)
     assert profiledata.tested_commits("gf180mcu") == ("792ef67037d74c8c51811eab3ce23cf793491296",)
-    assert profiledata.tested_commits("ihp-sg13") == ("89d42ee6d2fd9b50b86a1aada6fee6673c3e6008",)
+    assert profiledata.tested_commits("ihp-sg13") == (
+        "e73adb4045731ddec21634146d536380057f6a26", "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008")
     assert profiledata.tested_commits("mystery") == () and profiledata.tested_commits(None) == ()
     from undine.pdks import pcell
     assert not hasattr(pcell, "SUPPORTED")
@@ -314,7 +315,7 @@ def test_tested_commits_come_from_the_builtin_profiles():
 def test_pdk_tested_prints_each_familys_commit():
     for fam in ("sky130", "gf180mcu", "ihp-sg13"):
         assert _cli("pdk", "tested", fam) == (0, profiledata.tested_commits(fam)[0] + "\n")
-    assert _cli("pdk", "tested", "sky130", "--all")[1].splitlines() == list(profiledata.tested_commits("sky130"))
+        assert _cli("pdk", "tested", fam, "--all")[1].splitlines() == list(profiledata.tested_commits(fam))
     code, out = _cli("pdk", "tested", "mystery")
     assert code == 1 and "no built-in profile lists a tested commit of 'mystery'" in out and "ihp-sg13" in out
 
