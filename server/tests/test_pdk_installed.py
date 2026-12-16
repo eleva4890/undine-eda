@@ -46,10 +46,14 @@ def _setup(name):
     return root, srv, pdk, cell
 
 
-def _wait(job):
+def _finished(job):
     while job.status()["state"] in ("queued", "running"):
         time.sleep(0.2)
-    st = job.status()
+    return job.status()
+
+
+def _wait(job):
+    st = _finished(job)
     assert st["state"] == "done", st
     return st["summary"]
 
@@ -102,22 +106,37 @@ def test_gf180_testbench_gets_its_models_and_corners():
     shutil.rmtree(root)
 
 
-@pytest.mark.parametrize("deck", [
-    "met_min_ca_density.lydrc",
-    "pin_label_purposes_overlapping_drawing.rb.drc",
-    "zeroarea.rb.drc",
+@pytest.mark.parametrize("deck,category", [
+    ("met_min_ca_density.lydrc", "m1.pd.1d"),
+    ("pin_label_purposes_overlapping_drawing.rb.drc", "68/16: met1, pin/label not-over drawing:68/20"),
+    ("zeroarea.rb.drc", "zero_area_shape"),
 ])
-def test_sky130_clean_auxiliary_deck(tmp_path, deck):
+@pytest.mark.parametrize("violation", [False, True], ids=["clean", "violation"])
+def test_sky130_auxiliary_deck(tmp_path, deck, category, violation):
     pdk = pick_pdk(PDKS, "sky130A")
     if pdk is None or not tools.find("klayout"):
         pytest.skip("sky130A or KLayout is not installed")
-    # A real boundary, pins and labels exercise these decks even though they only report violations.
+    ly = tile()
+    top = ly.top_cell()
+    if violation:
+        if category == "m1.pd.1d":
+            # The deck measures clear area. Cover the entire prBoundary with met1.
+            top.shapes(ly.layer(68, 20)).insert(top.bbox(ly.layer(235, 4)))
+        elif category == "zero_area_shape":
+            top.shapes(ly.layer(68, 20)).insert(kdb.Path([kdb.Point(1000, 1000), kdb.Point(3000, 1000)], 0))
+        else:
+            top.shapes(ly.layer(68, 16)).insert(kdb.Box(1000, 1000, 3000, 3000))  # pin without met1
     jobs = sim.Jobs()
     try:
-        job = verify.start_drc(jobs, tmp_path, pdk, tile(), "mycell", "l", deck=deck)
-        summary = _wait(job)
-        assert job.status()["rc"] == 0
-        assert summary == {"total": 0, "categories": [], "rules": 0}
+        job = verify.start_drc(jobs, tmp_path, pdk, ly, top.name, "l", deck=deck)
+        st = _finished(job)
+        if not violation:
+            assert st["state"] == "done" and st["rc"] == 0, st
+            assert st["summary"] == {"total": 0, "categories": [], "rules": 0}
+        else:
+            # The pin and zero-area decks signal a violation by exiting nonzero. Inspect the saved markers too.
+            assert (st["state"], st["rc"]) == (("done", 0) if category == "m1.pd.1d" else ("failed", 2)), st
+            assert verify.drc_counts(job.path / "result.lyrdb") == {category: 1}
     finally:
         jobs.close()
 

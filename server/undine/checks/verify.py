@@ -68,16 +68,18 @@ def _run(jobs: Jobs, job: Job, argv: list[str], summarize, result: str) -> None:
         text = job.log(1000)
         # Some LVS decks exit nonzero on mismatch. A warning or a skipped circuit alone cannot explain the exit.
         report = None
-        if rc > 0 and result == "result.lvsdb" and (job.path / result).is_file():
-            candidate = summarize(job)
-            summary = candidate["summary"]
-            if not summary.get("error") and any(c["status"] in ("NoMatch", "Mismatch") for c in summary["circuits"]):
-                report = candidate
-        if rc != 0 and report is None:
+        if rc == 0 or (rc > 0 and result == "result.lvsdb" and (job.path / result).is_file()):
+            report = summarize(job)
+            summary = report["summary"]
+            if summary.get("error"):
+                raise ValueError(summary["error"])
+            if rc and not any(c["status"] in ("NoMatch", "Mismatch") for c in summary["circuits"]):
+                report = None
+        if report is None:
             err = next((l for l in reversed(text.splitlines()) if re.search(r"error|exception", l, re.I)), f"exit code {rc}")
             jobs.record(job, state="failed", rc=rc, error=err.strip()[:300], finished=time.time(), seconds=time.time() - t0)
         else:
-            jobs.record(job, state="done", rc=rc, finished=time.time(), seconds=time.time() - t0, **(report or summarize(job)),
+            jobs.record(job, state="done", rc=rc, finished=time.time(), seconds=time.time() - t0, **report,
                         **provenance.outputs(job.path))
     except Exception as e:
         jobs.record(job, state="failed", error=str(e), finished=time.time(),

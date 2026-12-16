@@ -7,10 +7,14 @@ wrote a report. A report with no rule categories also fails unless the profile l
 tags in `drc_sparse`. The three SKY130 auxiliary decks and the GF180MCU density-only check can leave the
 report empty when there are no violations. The GF180MCU main and antenna checks must list rules.
 
-LVS needs at least one pair of circuits to report a match. If LVS exits with a positive code, Undine reports
+An LVS run with no cross-reference or no circuit pairs fails even if KLayout exits with code zero.
+If LVS exits with a positive code, Undine reports
 a completed comparison only when the database shows a mismatched circuit pair and the summary has no error.
 The result is then a mismatch. A warning or a skipped circuit alone cannot explain that exit. A signal that
 interrupts DRC or LVS always fails the run.
+
+**After upgrading.** Undine can reuse a result recorded under the previous rules. Before sign-off, rerun DRC and
+LVS on the layout. For a changeset, use `run_checks(fresh: true)` to bypass saved results.
 
 **Top-cell pins.** KLayout's comparison accepts a schematic pin that has no pin in the layout and pairs its net with any
 net that has the same devices, so a supply cut off from its labeled stripe can still "match". Undine therefore also checks
