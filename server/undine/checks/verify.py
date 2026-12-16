@@ -66,12 +66,12 @@ def _run(jobs: Jobs, job: Job, argv: list[str], summarize, result: str) -> None:
         if job.cancelled:
             return
         text = job.log(1000)
-        # KLayout's LVS exits non-zero on a netlist mismatch but still writes the database
+        # Some LVS decks exit nonzero on mismatch. A warning or a skipped circuit alone cannot explain the exit.
         report = None
         if rc > 0 and result == "result.lvsdb" and (job.path / result).is_file():
             candidate = summarize(job)
             summary = candidate["summary"]
-            if not summary.get("error") and any(c["status"] != "Match" for c in summary["circuits"]):
+            if not summary.get("error") and any(c["status"] in ("NoMatch", "Mismatch") for c in summary["circuits"]):
                 report = candidate
         if rc != 0 and report is None:
             err = next((l for l in reversed(text.splitlines()) if re.search(r"error|exception", l, re.I)), f"exit code {rc}")

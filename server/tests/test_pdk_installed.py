@@ -1,5 +1,4 @@
-"""GF180MCU and IHP SG13G2 with their real PDKs (skipped where they are not installed): the decks, Magic / Netgen and
-the models run the way the profiles say, on the PDKs' own inverter cells."""
+"""Checks with installed PDKs: SKY130 auxiliary decks and the GF180MCU and IHP SG13G2 inverters and models."""
 import json
 import shutil
 import sys
@@ -13,11 +12,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from undine.agents import agent_tools as T  # noqa: E402
-from undine.simulation import simresults
+from undine.checks import verify
+from undine.simulation import sim, simresults
+from undine.store.project import pick_pdk
 from undine import tools
 from undine.server.api import Server  # noqa: E402
 from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
 from test_simresults import _tb  # noqa: E402
+from test_tapeout import tile  # noqa: E402
 
 PDKS = discover(default_pdk_roots())
 CELLS = {"gf180mcuD": ("gf180mcu_fd_sc_mcu7t5v0", "gf180mcu_fd_sc_mcu7t5v0__inv_1"), "ihp-sg13g2": ("sg13g2_stdcell", "sg13g2_inv_1")}
@@ -98,6 +100,26 @@ def test_gf180_testbench_gets_its_models_and_corners():
         vd[corner] = simresults.summary(job, ["d"])["node_voltages"]["d"]
     assert vd["ff"] < vd["typical"] < vd["ss"], vd                    # a faster device pulls the drain lower
     shutil.rmtree(root)
+
+
+@pytest.mark.parametrize("deck", [
+    "met_min_ca_density.lydrc",
+    "pin_label_purposes_overlapping_drawing.rb.drc",
+    "zeroarea.rb.drc",
+])
+def test_sky130_clean_auxiliary_deck(tmp_path, deck):
+    pdk = pick_pdk(PDKS, "sky130A")
+    if pdk is None or not tools.find("klayout"):
+        pytest.skip("sky130A or KLayout is not installed")
+    # A real boundary, pins and labels exercise these decks even though they only report violations.
+    jobs = sim.Jobs()
+    try:
+        job = verify.start_drc(jobs, tmp_path, pdk, tile(), "mycell", "l", deck=deck)
+        summary = _wait(job)
+        assert job.status()["rc"] == 0
+        assert summary == {"total": 0, "categories": [], "rules": 0}
+    finally:
+        jobs.close()
 
 
 def test_wafer_space_suite_runs_density_and_antenna_with_the_main_deck():
