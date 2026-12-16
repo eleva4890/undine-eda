@@ -214,10 +214,32 @@ def _check_ihp_models(path, pdk, corner):
     assert f".lib {pdk.root / pdk.profile.model_lib} {corner}" in (path / "netlist.cir").read_text().splitlines()
 
 
+def _isolate_spice_home(home, monkeypatch):
+    # Resolve ~/undine-tools before hiding ~/.spiceinit. Keep the interpreter's usual search priority.
+    prefix = tools.tools_prefix()
+    monkeypatch.setattr(tools, "tools_prefix", lambda: prefix)
+    monkeypatch.setenv("HOME", str(home))
+
+
+def test_isolated_spice_home_keeps_user_tools(tmp_path, fresh_store, monkeypatch):
+    monkeypatch.delenv("UNDINE_TOOLS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    prefix = tmp_path / "undine-tools"
+    (prefix / "bin").mkdir(parents=True)
+    library = prefix / "share/xschem/xschem_library"
+    library.mkdir(parents=True)
+    (tmp_path / ".spiceinit").write_text("osdi 'foreign.osdi'\n")
+    search = tools.search()
+    _isolate_spice_home(fresh_store.parent, monkeypatch)
+    assert tools.search() == search and prefix / "bin" in search
+    assert tools.xschem_library() == library
+    assert "foreign.osdi" not in sim.spiceinit()
+
+
 def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner(tmp_path, fresh_store, monkeypatch):
-    # ngspice inherits ~/.spiceinit, which may load unrelated OSDI models.
-    monkeypatch.setenv("HOME", str(fresh_store.parent))
-    if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
+    _isolate_spice_home(fresh_store.parent, monkeypatch)
+    ngspice = tools.find("ngspice")
+    if not ngspice or not tools.ngspice_osdi(ngspice):
         pytest.skip("ngspice with OSDI is not installed (pixi run ngspice)")
     _, srv, pdk, _ = _setup("ihp-sg13g2", tmp_path)
     stage_osdi(pdk)
