@@ -67,9 +67,9 @@ expects the old name. Replay may skip that operation.
 
 ## Inverter checks
 
-- Sweep the input from 0 to 1.2 V at `mos_tt`, `mos_ss` and `mos_ff`. Allow no upward step larger than
-  1 µV to account for numerical noise. Require more than 90% of the supply at 0 V and less than 10% at
-  1.2 V. These thresholds apply to this example.
+- Sweep the input from 0 to 1.2 V at `mos_tt`, `mos_ss` and `mos_ff`. Require the output to decrease
+  monotonically, allowing no upward step larger than 1 µV for numerical noise. Require more than 90%
+  of the supply at 0 V and less than 10% at 1.2 V. These thresholds apply to this example.
 - Generate the two LV PCells, connect gates and body ties, route and label the pins. The routing coordinates
   assume the `e73adb40` geometry. Require zero cell-level KLayout DRC violations. Add a 0.1 µm wide Metal1
   shape in a separate check and require an `M1.a` violation.
