@@ -126,3 +126,23 @@ def test_a_worker_run_leaves_no_pycache_in_the_pcell_package(tmp_path):
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout.strip().splitlines()[-1]) == []
     assert not list(tmp_path.rglob("__pycache__"))
+
+
+def test_ihp_cell_identity_distinguishes_revisions_and_technologies(tmp_path):
+    from undine.pdks import profiledata
+    from undine.pdks.pdk import Pdk
+    from undine.layouts.sdl import Sdl
+    new, old = profiledata.tested_commits("ihp-sg13")[:2]
+    g2 = Pdk("ihp-sg13g2", "ihp-sg13", old, tmp_path)
+    updated = Pdk(g2.name, g2.family, new, tmp_path)
+    c5 = Pdk("ihp-sg13cmos5l", g2.family, new, tmp_path)
+    params = {"w": "1u", "l": "0.13u"}
+    dev = {"kind": "pcell", "pcell": "nmos", "params": params}
+    assert pcell.cell_name("nmos", params, g2) == pcell.cell_name("nmos", params)
+    plain = Pdk(g2.name, g2.family, "", tmp_path)
+    assert pcell.cell_name("nmos", params, plain) == pcell.cell_name("nmos", params)
+    layouts = [Sdl(p, None, tmp_path / "inv.sch", None) for p in (g2, updated, c5)]
+    for i, source in enumerate(layouts):
+        pieces = [{"cell": source._expected_cell(dev)}]
+        for j, dest in enumerate(layouts):
+            assert dest._state(dev, pieces)[0] == ("ok" if i == j else "stale")
