@@ -142,20 +142,24 @@ tool or a PDK is missing, so a clean run on a machine without them does not cove
 PDKs and tools you ran with. `UNDINE_SLOW_TESTS=1` adds the slow comparison of the SKY130 model libraries (about ten
 minutes). LibreLane runs are not part of the suite.
 
-For IHP simulations, run `pixi run osdi`, then set `UNDINE_TEST_OSDI_ROOT` to the store's `build` directory
-(by default `~/.undine/store/build`). The tests copy only the models for the selected commit and variant into
-their temporary store. A missing model in an explicitly selected build directory fails the test. Set
-`UNDINE_TEST_IHP_COMMIT` to a unique installed commit prefix to select the same revision across all the IHP
-integration tests, including installations under `~/.ciel` and `~/.volare`. A missing or ambiguous revision is an error.
+To repeat the SG13G2 checks on a particular IHP release, set `UNDINE_TEST_IHP_COMMIT` to its full commit or a
+unique prefix. Tests search `PDK_ROOT`, `~/.ciel` and `~/.volare`. A missing or ambiguous revision is an error.
+With no selection, tests use the usual PDK preference and skip if the PDK is unavailable.
+
+For ngspice, run `pixi run osdi` with each release visible. Set `UNDINE_TEST_OSDI_ROOT` to the store's `build`
+directory before pytest starts. Tests copy the required files from `<commit>/<variant>/osdi` into a temporary store
+and isolate the simulator from `~/.spiceinit`. Missing files under an explicitly supplied root fail the test.
+With both releases installed, run
 
 ```sh
 export UNDINE_TEST_OSDI_ROOT="${UNDINE_STORE:-${UNDINE_HOME:-$HOME/.undine}/store}/build"
 for rev in 89d42ee6 e73adb40; do
-    UNDINE_TEST_IHP_COMMIT="$rev" pixi run python -m pytest -v -rs server/tests -k 'sg13g2 or sg13cmos5l or test_ihp_' || exit 1
+    UNDINE_TEST_IHP_COMMIT="$rev" pixi run python -m pytest -v -rs server/tests -k 'sg13g2 or test_ihp_' || exit 1
 done
 ```
 
-The SG13CMOS5L integration cases require `e73adb40`. Check the skip reasons for missing tools before reporting coverage.
+Check the selected PDK ID and skip reasons before reporting coverage. If your releases are in separate PDK roots,
+set `PDK_ROOT` for each run.
 
 Add a test with each fix and feature. Tests live in `server/tests/test_<area>.py`; a test that needs a tool or a PDK
 uses `pytest.mark.skipif` with a reason that says what is missing, like the existing ones.
