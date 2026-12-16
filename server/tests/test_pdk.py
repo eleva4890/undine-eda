@@ -61,6 +61,14 @@ def test_ciel_puts_both_ihp_processes_under_one_family():
     assert g2.profile is pdkprofile.IHP and verify.decks(g2)["lvs"] == ["sg13g2.lvs"]
     assert c5.profile is pdkprofile.IHP_CMOS5L and verify.decks(c5)["drc"] == ["ihp-sg13cmos5l.drc"] and not verify.decks(c5)["lvs"]
     assert c5.public()["profile"]["verified"] is False and c5.public()["profile"]["limits"]   # the UI is told what is missing
+    from dataclasses import replace
+    from undine.pdks import profiledata
+    current = replace(c5, version=profiledata.tested_commits("ihp-sg13")[0])
+    assert current.public()["profile"]["verified"] and current.public()["profile"]["pcells"]
+    assert "e73adb40" in c5.public()["profile"]["limits"][0]
+    assert not any("e73adb40" in item for item in current.public()["profile"]["limits"])
+    assert any("MOSCAP" in item for item in current.public()["profile"]["limits"])
+    assert not replace(c5, version="").public()["profile"]["verified"]
     assert pdkprofile.for_pdk("sky130B", "sky130").magic_file("sky130B") == "sky130B.magicrc"
     shutil.rmtree(root)
 
