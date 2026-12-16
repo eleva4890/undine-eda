@@ -14,7 +14,7 @@ supports, how to install them, how a project records its PDK, and how to move a 
 |---|---|---|---|
 | SkyWater SKY130 | `sky130A`, `sky130B` | open_pdks `8afc8346a57fe1ab7934ba5a6056ea8b43078e71` (2025); installed by `./setup.sh` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at the corners `tt`, `ss`, `ff`, `sf`, `fs`, the PDK's PCells, the Tiny Tapeout and Caravel [tapeout](tapeout.md) targets |
 | GlobalFoundries GF180MCU | `gf180mcuA` (3 metals), `gf180mcuB` (4), `gf180mcuC`, `gf180mcuD` (5) | open_pdks `792ef67037d74c8c51811eab3ce23cf793491296`, the version wafer.space pins | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `typical`, `ss`, `ff`, `sf`, `fs`, 29 PCells (nfet, pfet, resistors, MIM and MOS capacitors, diodes, BJTs, vias), the wafer.space [tapeout](tapeout.md) target |
-| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` once its [Verilog-A models are compiled](#ihp-sg13g2-verilog-a-models), 38 PCells (nmos, pmos, resistors, MIM capacitor, ...) |
+| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `e73adb40` (default), `89d42ee6` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` once its [Verilog-A models are compiled](#ihp-sg13g2-verilog-a-models), 38 PCells (nmos, pmos, resistors, MIM capacitor, ...) |
 | IHP SG13CMOS5L | `ihp-sg13cmos5l` | not tested (installed by ciel with the `ihp-sg13` family) | Unverified. KLayout DRC and Magic DRC. Magic + Netgen LVS and ngspice (`mos_*` corners, once the models are compiled) are set up as for SG13G2 but have not been run. No KLayout LVS (Undine sets none up for it yet), no PCells, and the PDK ships no standard-cell library |
 
 The PCell panel of the [layout editor](layout.md) places each PDK's own PCells, and
@@ -80,7 +80,7 @@ built-in profile when none is given):
 
     ```sh
     pixi run ciel enable --pdk-family gf180mcu 792ef67037d74c8c51811eab3ce23cf793491296
-    pixi run ciel enable --pdk-family ihp-sg13 89d42ee6d2fd9b50b86a1aada6fee6673c3e6008
+    pixi run ciel enable --pdk-family ihp-sg13 e73adb4045731ddec21634146d536380057f6a26
     ```
 
 The `ihp-sg13` family installs both SG13G2 and SG13CMOS5L. Then:
@@ -179,9 +179,10 @@ records the exact id it picked.
 
 The project's [`undine.lock`](libraries.md#undinelock) records the same id, next to the tool versions, so that a
 checkout on another machine can tell when it has another PDK version. A lock of format 2 pins more: the PDK's files
-([Pinning the PDK by its files](#pinning-the-pdk-by-its-files)). A project made by hand with a bare name in
-`project.json` (`"pdk": "sky130A"`) still opens, but the version is [picked from the name](#bare-pdk-name) each time
-it opens; pin the id instead, so that every machine uses the same version.
+([Pinning the PDK by its files](#pinning-the-pdk-by-its-files)). If `project.json` gives only a name such as
+`"pdk": "sky130A"`, Undine honors the matching revision in either lock format. If that revision is missing, the
+project opens without a PDK. Install the indicated revision or change the PDK explicitly. Without a matching
+pin, Undine [selects a version by name](#bare-pdk-name). An explicit id in `project.json` takes precedence.
 
 The PDK badge at the top of the window shows the project's PDK:
 

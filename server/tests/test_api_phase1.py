@@ -453,3 +453,35 @@ def test_no_agent_tool_or_client_method_reaches_a_confirmation_or_a_pdk_fetch():
             assert word not in text, (f.name, word)
     from undine.agents.client import Undine
     assert not [m for m in dir(Undine) if "confirm" in m or "fetch" in m or "refresh" in m or "token" in m]
+
+
+@pytest.mark.parametrize("fmt,length", [(1, 12), (2, 12), (2, 40)])
+@pytest.mark.parametrize("family,name", [("ihp-sg13", "ihp-sg13g2"), ("sky130", "sky130A"), ("gf180mcu", "gf180mcuD")])
+def test_rescan_honours_a_bare_name_with_a_lock(tmp_path, fmt, length, family, name):
+    from undine.pdks import profiledata
+    new, old = profiledata.tested_commits(family)[0], "1234567890ab" + "0" * 28
+    base = tmp_path / "pdks"
+    versions = base / "ciel" / family / "versions"
+    (versions / new / name / "libs.tech").mkdir(parents=True)
+    srv, _ = _server(tmp_path, [base])
+    prj = srv.store.create("p", None)
+    prj.create_library("lib")
+    prj.meta["pdk"] = name
+    prj.save()
+    pid = f"{name}@{old[:12]}"
+    pin = pid if fmt == 1 else {"id": pid, "variant": name, "commit": old[:length]}
+    deps.write_lock(prj.path, {"format": fmt, "tools": {}, "libraries": {}, "pdk": pin})
+    before = (prj.path / "undine.lock").read_bytes()
+    db = srv.db("p", "lib")
+    assert db.pdk is None and prj.public()["pdk_requested"] == pid
+    if fmt == 1:
+        from undine.pdks import pdkops
+        assert pid in pdkops.pdk_block(prj, deps.read_lock(prj.path))[1][0]
+    (versions / old / name / "libs.tech").mkdir(parents=True)
+    srv.rescan_pdks()
+    assert srv.project("p").pdk.commit == old
+    assert srv.db("p", "lib") is not db and srv.db("p", "lib").pdk.commit == old
+    assert (prj.path / "undine.lock").read_bytes() == before
+    prj.meta["pdk"] = f"{name}@{new[:12]}"
+    prj.save()
+    assert srv.project("p").pdk.commit == new

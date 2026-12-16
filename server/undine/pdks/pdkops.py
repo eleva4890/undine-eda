@@ -59,7 +59,10 @@ def _target(meta: dict, lock: dict | None) -> tuple | None:
 
 def _find(pdks: list[Pdk], variant: str, commit: str | None) -> Pdk | None:
     """The install of exactly this variant and commit (commit None: a plain directory with no version)."""
-    return next((p for p in pdks if p.variant == variant and p.commit == commit), None)
+    if not commit:
+        return next((p for p in pdks if p.variant == variant and not p.commit), None)
+    matches = [p for p in pdks if p.variant == variant and p.commit and p.commit.startswith(commit.lower())]
+    return matches[0] if len({p.commit for p in matches}) == 1 else None
 
 
 def _install(prj, target: tuple, allow_network: bool) -> Pdk:
@@ -248,7 +251,8 @@ def pdk_block(prj, lock: dict | None, only_cached: bool = True) -> tuple[dict, l
         block["installed"] = here.id if here else None
         if requested and here is None:
             block["state"] = "missing"
-            issues.append(f"PDK {requested} is not installed here: run {_cmd('pdk fetch ' + prj.name)}")
+            missing = locked if isinstance(locked, str) and locked.startswith(requested + "@") else requested
+            issues.append(f"PDK {missing} is not installed here: run {_cmd('pdk fetch ' + prj.name)}")
         elif lock is None:
             block["state"] = "not locked"
         elif block["locked"] != block["installed"]:

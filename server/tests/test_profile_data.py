@@ -305,7 +305,8 @@ def _cli(*argv: str) -> tuple[int, str]:
 def test_tested_commits_come_from_the_builtin_profiles():
     assert profiledata.tested_commits("sky130") == ("8afc8346a57fe1ab7934ba5a6056ea8b43078e71",)
     assert profiledata.tested_commits("gf180mcu") == ("792ef67037d74c8c51811eab3ce23cf793491296",)
-    assert profiledata.tested_commits("ihp-sg13") == ("89d42ee6d2fd9b50b86a1aada6fee6673c3e6008",)
+    assert profiledata.tested_commits("ihp-sg13") == (
+        "e73adb4045731ddec21634146d536380057f6a26", "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008")
     assert profiledata.tested_commits("mystery") == () and profiledata.tested_commits(None) == ()
     from undine.pdks import pcell
     assert not hasattr(pcell, "SUPPORTED")
@@ -314,7 +315,7 @@ def test_tested_commits_come_from_the_builtin_profiles():
 def test_pdk_tested_prints_each_familys_commit():
     for fam in ("sky130", "gf180mcu", "ihp-sg13"):
         assert _cli("pdk", "tested", fam) == (0, profiledata.tested_commits(fam)[0] + "\n")
-    assert _cli("pdk", "tested", "sky130", "--all")[1].splitlines() == list(profiledata.tested_commits("sky130"))
+        assert _cli("pdk", "tested", fam, "--all")[1].splitlines() == list(profiledata.tested_commits(fam))
     code, out = _cli("pdk", "tested", "mystery")
     assert code == 1 and "no built-in profile lists a tested commit of 'mystery'" in out and "ihp-sg13" in out
 
@@ -398,17 +399,19 @@ def test_a_huge_number_or_deep_nesting_is_a_profile_error():
         profiledata.load("x = " + "[" * 100000 + "]" * 100000, "test", "profile_sky130", "1.0.0", "0.1.0")
 
 
-def test_a_bare_pdk_name_keeps_the_version_the_lock_pins(tmp_path, monkeypatch):
+@pytest.mark.parametrize("variant,family", [("gf180mcuD", "gf180mcu"), ("ihp-sg13g2", "ihp-sg13")])
+def test_a_bare_pdk_name_keeps_the_version_the_lock_pins(tmp_path, variant, family):
     from undine.pdks.pdk import Pdk
     from undine.store import deps
     from undine.store.project import ProjectStore
-    old = Pdk("gf180mcuD", "gf180mcu", "0123456789ab" + "0" * 28, tmp_path / "old")
-    new = Pdk("gf180mcuD", "gf180mcu", "792ef67037d74c8c51811eab3ce23cf793491296", tmp_path / "new")
+    commits = profiledata.tested_commits(family)
+    old = Pdk(variant, family, commits[1] if len(commits) > 1 else "0123456789ab" + "0" * 28, tmp_path / "old")
+    new = Pdk(variant, family, commits[0], tmp_path / "new")
     pdks = {old.id: old, new.id: new}
     prj = ProjectStore(tmp_path / "projects", pdks).create("p", None)
-    prj.meta["pdk"] = "gf180mcuD"
+    prj.meta["pdk"] = variant
     prj.save()
     assert prj.pdk is new                                            # no lock: the tested version
     deps.write_lock(prj.path, {"format": 2, "tools": {}, "libraries": {},
-                               "pdk": {"id": old.id, "variant": "gf180mcuD", "commit": old.version}})
+                               "pdk": {"id": old.id, "variant": variant, "commit": old.version}})
     assert ProjectStore(tmp_path / "projects", pdks).get("p").pdk is old    # the pin, not the newly preferred one

@@ -722,7 +722,7 @@ with its arguments beside it (`thin`, `top`, `plate`; `ihp_stack@1` takes `thin`
 version of the generator. `verified` (Undine's tests ran the profile) and `magic_drc` come from Undine's table
 (`pdks/tested.py`) by family, profile version and profile name; a version it does not list is not verified and takes
 `magic_drc` from the newest version listed (decided). The built-in `[[pdk]]` entries are the tested commits (sky130
-`8afc8346a57f`, gf180mcu `792ef67037d7`, ihp-sg13 `89d42ee6d2fd`) with their licence; `compat` and `tree` are read and
+`8afc8346a57f`, gf180mcu `792ef67037d7`, ihp-sg13 `e73adb404573` and `89d42ee6d2fd`) with their licence; `compat` and `tree` are read and
 checked, and no built-in profile has them yet. The TOML files were written from the Python profiles, and
 `test_profile_data.py` compares the loaded profiles field by field, types included, with golden data saved from the
 Python before it was removed (`server/tests/data/profiles_golden.json`, rewritten by `profile_golden.py` after a

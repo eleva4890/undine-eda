@@ -698,7 +698,7 @@ profile[0].stack.cuts[2].name: ...`)。知らないキー(`verified` と `magic_
 そのプロファイルを実行した)と `magic_drc` は、Undine の表(`pdks/tested.py`)から family、プロファイルのバージョン、
 プロファイルの名前で引きます。表にないバージョンは verified でなく、`magic_drc` は表にある最新のバージョンのものを引き継ぎます
 (決定事項)。組み込みの `[[pdk]]` は動作確認した commit(sky130 `8afc8346a57f`、gf180mcu `792ef67037d7`、ihp-sg13
-`89d42ee6d2fd`)とそのライセンスです。`compat` と `tree` は読んで確かめますが、組み込みのプロファイルにはまだありません。
+`e73adb404573` と `89d42ee6d2fd`)とそのライセンスです。`compat` と `tree` は読んで確かめますが、組み込みのプロファイルにはまだありません。
 TOML のファイルは Python のプロファイルから書き出し、`test_profile_data.py` が、読み込んだプロファイルを、Python を消す前に
 保存した golden のデータ(`server/tests/data/profiles_golden.json`。意図した変更の後は `profile_golden.py` で書き直す)と、
 型も含めて欄ごとに比べます。`pcell.SUPPORTED` はなくなりました。`profiledata.tested_commits(family)` が family の動作確認した

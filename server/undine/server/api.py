@@ -1476,8 +1476,7 @@ class Server:
                 prj = self.project(name)
             except Exception:                      # not a project (.changesets/), gone, or unreadable: nothing to move
                 continue
-            spec = prj.meta.get("pdk")
-            if spec and pick_pdk(old, spec) is not pick_pdk(new, spec):
+            if prj.resolve_pdk(old) is not prj.resolve_pdk(new):
                 out[name] = prj.path
         return out
 

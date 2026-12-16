@@ -16,7 +16,7 @@ Undine は PDK を同梱していません。PDK はオープンソースの PDK
 |---|---|---|---|
 | SkyWater SKY130 | `sky130A`、`sky130B` | open_pdks `8afc8346a57fe1ab7934ba5a6056ea8b43078e71`(2025 年)。`./setup.sh` が入れます | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、コーナー `tt`、`ss`、`ff`、`sf`、`fs` での ngspice、PDK の PCell、Tiny Tapeout と Caravel の[テープアウト](tapeout.ja.md)のターゲット |
 | GlobalFoundries GF180MCU | `gf180mcuA`(メタル 3 層)、`gf180mcuB`(4 層)、`gf180mcuC`、`gf180mcuD`(5 層) | open_pdks `792ef67037d74c8c51811eab3ce23cf793491296`(wafer.space が固定しているバージョン) | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、`typical`、`ss`、`ff`、`sf`、`fs` での ngspice、29 種類の PCell(nfet、pfet、抵抗、MIM / MOS 容量、ダイオード、BJT、ビア)、wafer.space の[テープアウト](tapeout.ja.md)のターゲット |
-| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008` | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、[Verilog-A のモデルをコンパイル](#ihp-sg13g2-verilog-a-models)した後の `mos_tt`、`mos_ss`、`mos_ff`、`mos_sf`、`mos_fs` での ngspice、38 種類の PCell(nmos、pmos、抵抗、MIM 容量など) |
+| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `e73adb40` (既定)、`89d42ee6` | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、[Verilog-A のモデルをコンパイル](#ihp-sg13g2-verilog-a-models)した後の `mos_tt`、`mos_ss`、`mos_ff`、`mos_sf`、`mos_fs` での ngspice、38 種類の PCell(nmos、pmos、抵抗、MIM 容量など) |
 | IHP SG13CMOS5L | `ihp-sg13cmos5l` | 未確認(ciel が `ihp-sg13` ファミリーと一緒に入れます) | 未検証。KLayout DRC と Magic DRC。Magic + Netgen LVS と ngspice(`mos_*` コーナー、モデルをコンパイルした後)は SG13G2 と同じように設定してありますが、実行したことはありません。KLayout LVS はなく(Undine がまだ設定していません)、PCell もなく、PDK には標準セルのライブラリがありません |
 
 [レイアウトエディタ](layout.ja.md)の PCell パネルでは各 PDK 自身の PCell を置けます。
@@ -82,7 +82,7 @@ PDK_VERSION=<open_pdks commit> ./setup.sh pdk
 
     ```sh
     pixi run ciel enable --pdk-family gf180mcu 792ef67037d74c8c51811eab3ce23cf793491296
-    pixi run ciel enable --pdk-family ihp-sg13 89d42ee6d2fd9b50b86a1aada6fee6673c3e6008
+    pixi run ciel enable --pdk-family ihp-sg13 e73adb4045731ddec21634146d536380057f6a26
     ```
 
 `ihp-sg13` ファミリーを入れると、SG13G2 と SG13CMOS5L の両方が入ります。続けて:
@@ -183,9 +183,10 @@ PCell を実行できるバージョンを、できないものより先に。�
 
 プロジェクトの [`undine.lock`](libraries.ja.md#undinelock) にも、ツールのバージョンと並んで同じ id を記録します。こうすると、別の
 マシンのチェックアウトで PDK のバージョンが違うことが分かります。format 2 の lock は、さらに PDK のファイルも固定します
-([PDK をファイルで固定する](#pinning-the-pdk-by-its-files))。`project.json` に名前だけ(`"pdk": "sky130A"`)を書いて手で
-作ったプロジェクトも開けますが、開くたびに[名前からバージョンを選びます](#bare-pdk-name)。どのマシンでも同じバージョンを
-使うように、id で固定してください。
+([PDK をファイルで固定する](#pinning-the-pdk-by-its-files))。`project.json` に名前だけ(`"pdk": "sky130A"`)を書いた場合、
+どちらのロック形式でも同じ名前の PDK に固定された版を使います。その版がなければ PDK なしでプロジェクトが開きます。
+表示された版を導入するか、明示的に PDK を変更してください。該当する固定がなければ
+[名前からバージョンを選びます](#bare-pdk-name)。`project.json` に明記した ID が最優先です。
 
 ウィンドウ上部の PDK のバッジに、プロジェクトの PDK が表示されます:
 

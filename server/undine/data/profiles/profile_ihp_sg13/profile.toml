@@ -169,6 +169,12 @@ generator = "ihp_stack@1"
 thin = 4
 tops = ["topmetal1"]
 
+# The first tested commit is the default. SG13G2's inverter, PCells and OSDI corners run on both revisions.
+[[pdk]]
+commit = "e73adb4045731ddec21634146d536380057f6a26"
+tested = true
+license = "Apache-2.0"
+
 # IHP-Open-PDK 89d42ee6: exercised on ihp-sg13g2 (KLayout DRC of sg13g2_inv_1, clean, and LVS against its CDL,
 # matches; ngspice 47 with the OSDI models at mos_tt / mos_ss / mos_ff)
 [[pdk]]
