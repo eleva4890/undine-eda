@@ -299,6 +299,8 @@ class Profile:
     drc_options: dict = field(default_factory=dict)    # main deck (or glob) -> default -rd switches
     drc_switches: str = "flags"                        # how SWITCHES reach the deck: flags (feol=true), tags (decks=all,-feol),
                                                        # negated (no_feol=true)
+    # Deck name -> exact selection of tags ("" for an untagged deck) that reports only violations.
+    drc_sparse: dict[str, str] = field(default_factory=dict)
     drc_extra: tuple[str, ...] = ()                    # more KLayout decks the shuttle prechecks run
     lvs_klayout: tuple[str, ...] = ()                  # globs under <decks>/lvs
     lvs_options: dict = field(default_factory=dict)    # default -rd switches of the LVS deck
