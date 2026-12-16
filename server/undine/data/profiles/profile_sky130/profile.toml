@@ -13,6 +13,7 @@ metals = ["li1", "met1", "met2", "met3", "met4", "met5"]
 max_metal = "met5"
 drc_klayout = ["sky130?_mr.drc"]
 drc_extra = ["met_min_ca_density.lydrc", "pin_label_purposes_overlapping_drawing.rb.drc", "zeroarea.rb.drc"]
+drc_sparse = { "met_min_ca_density.lydrc" = "", "pin_label_purposes_overlapping_drawing.rb.drc" = "", "zeroarea.rb.drc" = "" }
 lvs_klayout = ["sky130.lvs"]
 # the SPICE reader reads W=2 as 2 m (= 2e6 um); the deck's scale switch brings the layout side to the same units. The
 # deck simplifies the layout's netlist (parallel MOSFETs, resistors in series, the units of a BJT array are one

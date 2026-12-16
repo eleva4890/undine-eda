@@ -114,6 +114,29 @@ def test_wafer_space_suite_runs_density_and_antenna_with_the_main_deck():
     shutil.rmtree(root)
 
 
+def test_wafer_space_clean_density_and_antenna():
+    root, srv, pdk, cell = _setup("gf180mcuD")
+    try:
+        # Keep the inverter for antenna checks. Separate stripes cover about 40% of each density layer.
+        db = srv.db("p", "l")
+        layout = db.layout
+        for layer in ("poly", "metal1", "metal2", "metal3", "metal4", "metal5", "metaltop"):
+            shapes = layout.cell(cell).shapes(layout.layer(*pdk.profile.layers[layer]))
+            for i in range(40):
+                x = 20 + i * 2
+                shapes.insert(kdb.DBox(x, 0, x + 1, 80))
+        db.save()
+        runs = dict(srv.suite("p", "l", cell, "wafer-space-gf180"))
+        for name in ("KLayout density", "KLayout antenna"):
+            job = runs[name].launch()
+            summary = _wait(job)
+            assert job.status()["rc"] == 0 and summary["total"] == 0, summary
+            if name == "KLayout antenna":
+                assert summary["rules"] > 0
+    finally:
+        shutil.rmtree(root)
+
+
 def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner():
     if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
         pytest.skip("ngspice with OSDI is not installed (pixi run ngspice)")

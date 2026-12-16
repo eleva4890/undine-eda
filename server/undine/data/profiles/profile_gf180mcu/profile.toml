@@ -14,6 +14,8 @@ metals = ["metal1", "metal2", "metal3", "metal4", "metal5", "metaltop"]
 max_metal = "metal5"
 klayout_dir = "tech"
 drc_klayout = ["gf180mcu.drc"]
+# density.rb only calls output() below the minimum. The main and antenna decks always emit categories.
+drc_sparse = { "gf180mcu.drc" = "density" }
 drc_switches = "tags"
 # flat: in deep mode the deck extracts no pfet that sits in a sub-cell (a PCell placed in a cell, 10/26); nfets are
 # found. combine: the fingers of a device (nf, m in the schematic) are compared as one device, as SG13G2's deck does by

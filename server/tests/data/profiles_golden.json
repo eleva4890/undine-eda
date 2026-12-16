@@ -432,6 +432,22 @@
     ]
    },
    "drc_switches": "flags",
+   "drc_sparse": {
+    "dict": [
+     [
+      "met_min_ca_density.lydrc",
+      ""
+     ],
+     [
+      "pin_label_purposes_overlapping_drawing.rb.drc",
+      ""
+     ],
+     [
+      "zeroarea.rb.drc",
+      ""
+     ]
+    ]
+   },
    "drc_extra": [
     "met_min_ca_density.lydrc",
     "pin_label_purposes_overlapping_drawing.rb.drc",
@@ -1557,6 +1573,14 @@
     ]
    },
    "drc_switches": "tags",
+   "drc_sparse": {
+    "dict": [
+     [
+      "gf180mcu.drc",
+      "density"
+     ]
+    ]
+   },
    "drc_extra": [],
    "lvs_klayout": [
     "gf180mcu.lvs"
@@ -2697,6 +2721,9 @@
     "dict": []
    },
    "drc_switches": "negated",
+   "drc_sparse": {
+    "dict": []
+   },
    "drc_extra": [],
    "lvs_klayout": [
     "sg13g2.lvs"
@@ -3392,6 +3419,9 @@
     "dict": []
    },
    "drc_switches": "negated",
+   "drc_sparse": {
+    "dict": []
+   },
    "drc_extra": [],
    "lvs_klayout": [],
    "lvs_options": {
@@ -3708,6 +3738,9 @@
     "dict": []
    },
    "drc_switches": "flags",
+   "drc_sparse": {
+    "dict": []
+   },
    "drc_extra": [],
    "lvs_klayout": [],
    "lvs_options": {
