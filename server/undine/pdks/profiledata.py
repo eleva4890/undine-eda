@@ -50,6 +50,7 @@ import types
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 try:
@@ -390,6 +391,10 @@ class _Reader:
                 if (problem := _path_problem(x)) or (k not in _TEMPLATES and ("{" in x or "}" in x)
                                                       and (problem := "holds a brace, which only a template has")):
                     raise self.err(path + [k] + j, f"{x!r} {problem}", "write a path relative to where it is read")
+        for deck in p.drc_sparse:
+            if not any(fnmatchcase(deck, Path(pattern).name) for pattern in (*p.drc_klayout, *p.drc_extra)):
+                raise self.err(path + ["drc_sparse", deck], "unknown DRC deck",
+                               "name a deck listed in drc_klayout or drc_extra")
         for j, (name, rel) in enumerate(p.model_vars):
             if not re.fullmatch(r"[A-Za-z0-9_]+", name):     # a Tcl variable (GF180's 180MCU_MODELS)
                 raise self.err(path + ["model_vars", j, 0], f"{name!r} is not a variable name",

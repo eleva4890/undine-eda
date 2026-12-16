@@ -136,6 +136,12 @@ def refused(text, *words):
     return msg
 
 
+def test_sparse_reports_must_name_a_declared_drc_deck():
+    decks = 'drc_klayout = ["sky130?_mr.drc"]\ndrc_extra = ["aux.drc"]\n'
+    load(mini(prof=decks + 'drc_sparse = { "sky130A_mr.drc" = "density", "aux.drc" = "" }'))
+    refused(mini(prof=decks + 'drc_sparse = { "typo.drc" = "" }'), "drc_sparse", "typo.drc", "unknown DRC deck")
+
+
 def test_a_minimal_profile_loads_with_the_defaults():
     p = load(mini()).profiles["sky130"]
     assert p.layers == {"met1": (68, 20)} and p.metals == ("met1",) and p.stack is None and p.grid_nm == 5

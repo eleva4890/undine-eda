@@ -1,5 +1,4 @@
-"""GF180MCU and IHP SG13 with their real PDKs (skipped where they are not installed): the decks, Magic / Netgen and
-models and PCells run on the PDKs' inverters."""
+"""Checks with installed PDKs: SKY130 auxiliary decks and the GF180MCU and IHP SG13G2 inverters and models."""
 import json
 import os
 import shutil
@@ -14,12 +13,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from undine.agents import agent_tools as T  # noqa: E402
-from undine.store.project import pick_pdk
+from undine.checks import verify
 from undine.simulation import sim, simresults
+from undine.store.project import pick_pdk
 from undine import tools
 from undine.server.api import Server  # noqa: E402
 from installed_pdks import installed_pdks  # noqa: E402
 from test_simresults import _tb  # noqa: E402
+from test_tapeout import tile  # noqa: E402
 
 PDKS = installed_pdks()
 CELLS = {
@@ -56,10 +57,14 @@ def _setup(name):
     return root, srv, pdk, cell
 
 
-def _wait(job):
+def _finished(job):
     while job.status()["state"] in ("queued", "running"):
         time.sleep(0.2)
-    st = job.status()
+    return job.status()
+
+
+def _wait(job):
+    st = _finished(job)
     assert st["state"] == "done", st
     return st["summary"]
 
@@ -126,6 +131,41 @@ def test_gf180_testbench_gets_its_models_and_corners():
         vd[corner] = simresults.summary(job, ["d"])["node_voltages"]["d"]
     assert vd["ff"] < vd["typical"] < vd["ss"], vd                    # a faster device pulls the drain lower
     shutil.rmtree(root)
+
+
+@pytest.mark.parametrize("deck,category", [
+    ("met_min_ca_density.lydrc", "m1.pd.1d"),
+    ("pin_label_purposes_overlapping_drawing.rb.drc", "68/16: met1, pin/label not-over drawing:68/20"),
+    ("zeroarea.rb.drc", "zero_area_shape"),
+])
+@pytest.mark.parametrize("violation", [False, True], ids=["clean", "violation"])
+def test_sky130_auxiliary_deck(tmp_path, deck, category, violation):
+    pdk = pick_pdk(PDKS, "sky130A")
+    if pdk is None or not tools.find("klayout"):
+        pytest.skip("sky130A or KLayout is not installed")
+    ly = tile()
+    top = ly.top_cell()
+    if violation:
+        if category == "m1.pd.1d":
+            # The deck measures clear area. Cover the entire prBoundary with met1.
+            top.shapes(ly.layer(68, 20)).insert(top.bbox(ly.layer(235, 4)))
+        elif category == "zero_area_shape":
+            top.shapes(ly.layer(68, 20)).insert(kdb.Path([kdb.Point(1000, 1000), kdb.Point(3000, 1000)], 0))
+        else:
+            top.shapes(ly.layer(68, 16)).insert(kdb.Box(1000, 1000, 3000, 3000))  # pin without met1
+    jobs = sim.Jobs()
+    try:
+        job = verify.start_drc(jobs, tmp_path, pdk, ly, top.name, "l", deck=deck)
+        st = _finished(job)
+        if not violation:
+            assert st["state"] == "done" and st["rc"] == 0, st
+            assert st["summary"] == {"total": 0, "categories": [], "rules": 0}
+        else:
+            # The pin and zero-area decks signal a violation by exiting nonzero. Inspect the saved markers too.
+            assert (st["state"], st["rc"]) == (("done", 0) if category == "m1.pd.1d" else ("failed", 2)), st
+            assert verify.drc_counts(job.path / "result.lyrdb") == {category: 1}
+    finally:
+        jobs.close()
 
 
 def test_wafer_space_suite_runs_density_and_antenna_with_the_main_deck():
