@@ -14,47 +14,89 @@ these checks before choosing a shuttle target. See [issue #57](https://github.co
   SG13CMOS5L has four thin metals and TopMetal1. A shuttle can reserve a layer for power in a separate target.
 - Use IHP-Open-PDK `e73adb40` for SG13CMOS5L. It ships the device symbols, standard cells and KLayout LVS deck.
   Exercise SG13G2 on this revision and on `89d42ee6`. Keep the latter available for existing SG13G2 projects.
-- Prefer `e73adb40` when selecting between equally usable tested installations by name. An explicit PDK id or an
-  existing lock still takes precedence. Opening a project must leave its pin alone.
-- Use KLayout for LVS. Check Magic extraction separately. A matching device netlist gives no assurance about
-  extracted parasitic values.
+- For a bare PDK name without a pin, prefer installations whose PCells Undine can run. Within that group, prefer tested
+  revisions in profile order, with `e73adb40` first. An explicit id in `project.json` takes precedence over a lock.
+- A tested family revision need not cover both variants. For profile package `1.1.0`, keep the verification record
+  in `pdks/tested.py`. Mark SG13CMOS5L as `verified` only on `e73adb40`. Warn for other or unknown revisions
+  and give them no preference as tested installations. This keeps `89d42ee6` eligible for SG13G2.
+- Use KLayout for LVS. Check Magic extraction separately. Matching connectivity does not establish parasitic accuracy.
 
 ## Compatibility proposals for review
 
-- If `project.json` names a PDK without a revision, honor a matching lock in either format. If the pinned revision
-  is missing, show its id and leave the PDK unresolved until it is installed or explicitly changed. This would
-  affect all families, including SKY130 and GF180MCU. Test reopening and rescanning without rewriting the lock.
-- Keep existing PCell names for unversioned SG13G2 installations and for `89d42ee6`. Include the technology
-  and revision in the generated names for other versioned SG13G2 installations and for SG13CMOS5L. Older
-  layouts on those revisions may need regeneration. Check reuse by switching processes in the same library.
+**KLayout results across all PDKs.** A nonzero DRC exit fails the run, even if a report exists. Reject reports
+with no rule categories unless the profile's `drc_sparse` entry matches the deck and its selected tags. The three
+SKY130 auxiliary decks and GF180MCU's density-only run emit categories only on violations. A clean run may
+therefore have none. This exception does not cover GF180MCU's main or antenna run.
+
+An empty LVS cross-reference or zero circuit pairs cannot establish a match. Accept a positive exit code as a
+completed comparison only if the database contains a mismatched circuit pair and the summary has no error.
+Report that comparison as a mismatch. A signal or any other nonzero exit fails the run.
+
+**Locked revisions across all PDKs.** When `project.json` gives only a name, such as `sky130A`, the proposed
+behavior changes both lock formats, including for SKY130 and GF180MCU.
+
+| Lock | Current behavior on main | Proposed behavior |
+| --- | --- | --- |
+| Format 1 | Name-based selection ignores the locked id. | Resolve the matching locked id exactly. |
+| Format 2 | Prefer the pinned commit but allow another installed revision if it is absent. | Require the pinned commit or a unique matching prefix. |
+
+If the pinned revision is missing, show the locked id (for example, `sky130A@8afc8346a57f`) and open the project
+without a resolved PDK. Installing that revision and rescanning should restore it. Opening and rescanning must
+leave the lock intact. Users can explicitly change the PDK.
+
+**Generated cell names.** Preserve names for SKY130, GF180MCU, unversioned SG13G2 and SG13G2 on `89d42ee6`.
+For other versioned SG13G2 installations and for SG13CMOS5L, include the technology and revision in the name
+hash. Existing cells may need regeneration. Undo, redo or replay of unsaved edits can fail if an operation
+expects the old name. Replay may skip that operation.
 
 ## Steps
 
-1. Run the SG13G2 regression tests with one revision at a time. Make the compiled OSDI models for that revision
-   available in the tests' temporary store. Keep tests independent of the user's projects and writable store.
-2. List `e73adb40` first among tested commits. Exercise discovery in both orders, an explicit id, a lock and an
-   installation with only the older revision.
-3. Check `sg13cmos5l_inv_1` from the PDK's GDS against its CDL. This exercises the decks independently of the
-   schematic and PCell code. Run the LV NMOS testbench with the SG13CMOS5L symbols and OSDI models.
-4. Load `sg13cmos5l_pycell_lib` for technology `sg13cmos5l`. Both variants call their library `SG13_dev`, so switch
-   from SG13G2 to SG13CMOS5L and back in one session and check the generated cells. Exercise gate contacts,
-   body ties, routing and pin labels with the inverter below.
+1. Run SG13G2 tests separately on each revision. Set `UNDINE_TEST_IHP_COMMIT` to a unique installed commit
+   prefix. Search all roots, including `~/.ciel` and `~/.volare`. Zero or multiple matching revisions are errors.
+   Copy only compiled models for that revision and variant from `UNDINE_TEST_OSDI_ROOT` into the temporary
+   test store. If the variable is set, a missing model fails the test. Isolate the simulation tests' home directory
+   so the user's `~/.spiceinit` cannot load other OSDI models.
+2. List `e73adb40` first. Test both discovery orders, explicit ids, both lock formats, a missing pin followed by
+   a rescan, and an installation with only the older revision.
+3. Check the PDK's `sg13cmos5l_inv_1` GDS against its CDL. Run the LV NMOS testbench with SG13CMOS5L symbols
+   and OSDI models.
+4. Load `sg13cmos5l_pycell_lib` for technology `sg13cmos5l`. Both variants register `SG13_dev` in separate worker
+   processes. Switch from SG13G2 to SG13CMOS5L and back in one library. Check the cached catalog at each step
+   and ensure generated cells are never reused across technologies. The SG13CMOS5L catalog must include LV
+   NMOS and PMOS and exclude HBTs, MIM capacitors and isolated NMOS devices.
 
 ## Inverter checks
 
-Sweep the input from 0 to 1.2 V at `mos_tt`, `mos_ss` and `mos_ff`. At the two endpoints require the output to
-exceed 90% and fall below 10% of the supply, respectively. These are regression thresholds for this example.
-Run the cell-level KLayout DRC deck and require zero violations. Compare the layout with the schematic through
-KLayout LVS, then open an output connection and require a mismatch. A failed tool invocation must fail the test.
+- Sweep the input from 0 to 1.2 V at `mos_tt`, `mos_ss` and `mos_ff`. Allow no upward step larger than
+  1 µV to account for numerical noise. Require more than 90% of the supply at 0 V and less than 10% at
+  1.2 V. These thresholds apply to this example.
+- Generate the two LV PCells, connect gates and body ties, route and label the pins. The routing coordinates
+  assume the `e73adb40` geometry. Require zero cell-level KLayout DRC violations. Add a 0.1 µm wide Metal1
+  shape in a separate check and require an `M1.a` violation.
+- Require KLayout LVS to pair the layout and schematic inverter and extract exactly one `sg13_lv_nmos` and one
+  `sg13_lv_pmos`. Open the output connection and require a net mismatch. A tool failure must fail the test.
+
+## Delivery
+
+After this note, propose the following pull requests in order.
+
+1. KLayout DRC and LVS result handling, including profiles for decks that report only violations.
+2. Revision selection and OSDI isolation in the IHP tests.
+3. The IHP default revision, locked projects and rescanning.
+4. PCell naming and reuse across IHP technologies and revisions.
+5. SG13CMOS5L profile, PCells and inverter regression.
 
 ## Open questions
 
-Which analog primitives should be covered next? Small reproducible layouts with an independent reference for
-capacitance or resistance would help distinguish an extraction issue from a model limitation.
+Should the revision-specific verification record stay in `tested.py` or move into profile data? Are the proposed
+rules for sparse reports, unavailable pins and PCell names acceptable for existing projects?
 
 ## Not covered (yet)
 
 - SG13CMOS5L on `89d42ee6`, whole-chip density, shuttle pin and power rules, and Tiny Tapeout precheck.
+- `mos_sf` and `mos_fs`, PCells for HV devices, `rhigh` and `cap_cmomf`, Magic/Netgen LVS on SG13CMOS5L, and
+  post-layout simulation.
+- Detecting in-place updates such as `git pull` in an unversioned SG13G2 root. Its cell names carry no revision.
 - Analog extraction accuracy. Issue #57 reports that Magic missed a `cap_cmomf` device, misread the length of
   folded `rhigh`, and extracted a MOSCAP as an LV NMOS. Reproduce each with pinned tool and PDK versions
   before relying on PEX.
