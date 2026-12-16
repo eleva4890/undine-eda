@@ -1,4 +1,4 @@
-"""Schematic-driven layout on GF180MCU and IHP SG13G2: their symbols' devices map to the PDKs' own PCells (lengths as
+"""Schematic-driven layout on GF180MCU and IHP SG13: their symbols' devices map to the PDKs' own PCells (lengths as
 SPICE values, the fingers and m as more fingers), multi-finger devices are strapped by the profile's rules into one
 device, and each PDK's decks see one DRC-clean device with the schematic's total width."""
 import json
@@ -18,7 +18,7 @@ from undine.schematics import schematic
 from undine.layouts import sdl
 from undine import tools
 from undine.server.api import Server  # noqa: E402
-from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
+from installed_pdks import installed_pdks  # noqa: E402
 from undine.schematics.xschem import XComp  # noqa: E402
 
 GF = {"nfet": {"params": [{"name": "volt", "choice_values": ["3.3V", "5V", "6V"]}, {"name": "w_gate"}]},
@@ -74,8 +74,9 @@ def _wait(job):
 
 @pytest.mark.parametrize("name", list(CASES))
 def test_strapped_devices_are_one_drc_clean_device(name):
-    pdks = discover(default_pdk_roots())
-    pdk = next((p for p in pdks.values() if p.name == name and pcell.available(p)), None)
+    pdks = installed_pdks()
+    from undine.store.project import pick_pdk
+    pdk = pick_pdk({k: p for k, p in pdks.items() if p.name == name and pcell.available(p)}, name)
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name}, its PCell environment or KLayout is not installed")
     root = Path(tempfile.mkdtemp())
@@ -167,7 +168,7 @@ PASSIVES = {
 
 @pytest.mark.parametrize("name", list(PASSIVES))
 def test_passives_are_drc_clean_and_compare_with_the_schematic(name):
-    pdks = discover(default_pdk_roots())
+    pdks = installed_pdks()
     pdk = next((p for p in pdks.values() if p.name == name and pcell.available(p)), None)
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name}, its PCell environment or KLayout is not installed")
