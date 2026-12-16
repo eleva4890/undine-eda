@@ -16,13 +16,14 @@ not publish it to a network you do not trust.
 |---|---|
 | Undine | the server with its Rust core and the built UI, from `main` (`:latest`) or a release (`:0.1.0`) |
 | Tools | ngspice 47 with OSDI, the KLayout application 0.30.12, Magic, Netgen, Xschem, Verilator, the sky130 PCell environment (gdsfactory 8) |
-| PDK | SkyWater sky130A ([Apache-2.0](https://github.com/google/skywater-pdk/blob/main/LICENSE)) through ciel, at the commit Undine is tested with, in `/opt/pdk`; without sky130B and the I/O and SRAM libraries (`sky130_fd_io`, `sky130_sram_macros`) |
+| PDK | SkyWater sky130A ([Apache-2.0](https://github.com/google/skywater-pdk/blob/main/LICENSE)) through ciel, at the commit Undine is tested with, in `/opt/pdk`, with all its libraries (also the I/O and SRAM libraries `sky130_fd_io`, `sky130_sram_macros`); without sky130B |
 | Sample | the project `demo`: library `mylib` with the inverter of the [tutorial](../tutorials/inverter.md), its schematic, symbol, testbench `tb_inv` and an LVS-clean layout |
 | IP | the project `sky130_ip`: [kadomoto-lab/sky130_ip](https://github.com/kadomoto-lab/sky130_ip) (Apache-2.0) at its release 0.3.0, a git clone on `master`, set up for Undine (`undine git-setup`: changesets open on it). Library `sky130_ana_ip`: 28 analog cells (OTAs, comparators, a bandgap, an LDO, DACs, oscillators, ...) with schematics, DRC / LVS-clean layouts, testbenches and specs. Library `sky130_dig_ip`: 34 digital cells (an RV32I CPU and a small SoC, APB peripherals, FIFOs, a RAM, ...) in RTL with testbenches, 33 of them hardened into layouts. Each library's README says what every cell does and why. Run results are not included: simulations and checks run again |
+| SoC examples | the project `sky130_soc`: [kadomoto-lab/sky130_soc](https://github.com/kadomoto-lab/sky130_soc) (Apache-2.0), a git clone on `master` set up like `sky130_ip`, with the packages it depends on, `sky130_ana_ip` and `sky130_dig_ip` of sky130_ip 0.3.0, installed (`undine lib sync`: no network needed). Three tape-out-ready designs built from those packages, with their specs, testbenches, layouts and sign-off evidence: library `soc_tt_sar`, an 8-bit SAR ADC, and library `soc_tt_pll`, an integer-N PLL, each a Tiny Tapeout analog tile; library `soc_cf_mcu`, an RV32I microcontroller in the ChipFoundry Caravel user area. Library `soc_tt_bgr` is a bandgap tile derived from them with the project's kit (`kit/`), which starts a new SoC from the examples. Nothing has been fabricated: its README says what was checked. Not everything runs in the image (below) |
 
 Projects are in `/home/undine/undine-projects` inside the container, not in the image: a new `docker run` starts
-again from the two projects above. To keep your work, give the container a name and put the projects in a named
-volume (the first run copies the two projects into it):
+again from the three projects above. To keep your work, give the container a name and put the projects in a named
+volume (the first run copies the three projects into it):
 
 ```sh
 docker run --name undine -p 127.0.0.1:8700:8700 -v undine-projects:/home/undine/undine-projects ghcr.io/kadomoto-lab/undine-eda
@@ -34,6 +35,33 @@ To add `sky130_ip` to such a volume, clone it from a container of the new image:
 then set it up for Undine's changesets with `docker exec undine undine git-setup sky130_ip`.
 A volume whose `sky130_ip` came from an earlier image already has the clone but not its setup (opening a changeset
 on it is refused as not set up): run `docker exec undine undine git-setup sky130_ip` once.
+`sky130_soc` is added the same way, and its packages installed with `lib sync`:
+`docker exec undine git clone https://github.com/kadomoto-lab/sky130_soc /home/undine/undine-projects/sky130_soc`,
+`docker exec undine undine git-setup sky130_soc`, then `docker exec undine undine lib sync sky130_soc`.
+
+!!! note "sky130_soc: what does not run in the image"
+
+    In the image you can open the designs, run their simulations (ngspice, and Verilator for the MCU's testbenches:
+    the firmware `.hex` files are committed), DRC and LVS, the Tiny Tapeout tiles' sign-off suite and export, and
+    open changesets. The steps that need tools the image does not have stop there:
+
+    - **LibreLane hardening** (`run_librelane`, so the kit's `prepare` of a tile with macros): LibreLane is not in the
+      image, and no container can be started from inside it (no podman or Docker).
+    - **The Tiny Tapeout repository and precheck** (the kit's `repo` and `precheck`, the last steps of `finish`): they
+      need the tape-out dependencies that `kit/tools/setup_tapeout_deps.sh` fetches (`TAPEOUT_DEPS`: tt-support-tools,
+      the ttsky-analog-template and a second, newer sky130A for TT's DRC deck) and podman.
+    - **Caravel** (`soc_cf_mcu`): the export needs the caravel_user_project template under `TAPEOUT_DEPS`, the
+      wrapper's sign-off needs the LibreLane run it was built from (runs are not in git), cf-precheck and the Caravel
+      boot simulation run in ChipFoundry's `mpw_precheck` container, and the gate-level simulation and STA scripts in
+      the LibreLane container.
+    - **The MCU firmware**: there is no RISC-V GCC to rebuild it.
+
+    `python3 kit/derive.py doctor` in the project names what is missing. `lib status` notes 8 cells of
+    `sky130_ana_ip` with content (`.control` blocks, include paths) that a simulation refuses until the package is trusted: they are the package's own testbenches, which
+    `sky130_soc` does not use, so its own testbenches simulate without trust. To simulate those in `sky130_soc` anyway,
+    trust the package yourself
+    (`docker exec -it undine undine lib trust sky130_soc sky130_ana_ip`; it lists what it found and asks,
+    [more](../guide/libraries.md#trusting-a-dependencys-code)); the same testbenches are in the project `sky130_ip`.
 
 Start it again later with `docker start -a undine`. (Without a volume, your work is in the stopped container that
 `docker ps -a` lists, until you remove it.)
@@ -58,7 +86,7 @@ does not open (a browser can block it), open the **Ports** tab in VS Code's bott
 (**Open in Browser**) of **Undine (8700)**. The forwarded port is private (the default),
 so only you, signed in to GitHub, can reach it; leave it that way. The terminal in the codespace has the same
 command line as `docker exec` above. A running codespace uses your compute quota, and a stopped one still uses your
-storage quota (the image is about 3.6 GB): when you are done, delete it at <https://github.com/codespaces>.
+storage quota (the image is about 4.3 GB): when you are done, delete it at <https://github.com/codespaces>.
 
 ## Install from source
 

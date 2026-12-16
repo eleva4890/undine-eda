@@ -85,10 +85,12 @@ docker run -p 127.0.0.1:8700:8700 ghcr.io/kadomoto-lab/undine-eda
 ```
 
 Then open <http://localhost:8700>. The image has the server and the UI, ngspice, KLayout, Magic, Netgen, Xschem,
-Verilator, the SkyWater sky130A PDK (Apache-2.0) and two projects: `demo`, the inverter of the
+Verilator, the SkyWater sky130A PDK (Apache-2.0) and three projects: `demo`, the inverter of the
 [tutorial](https://kadomoto-lab.github.io/undine-eda/tutorials/inverter/) with its schematic, testbench and LVS-clean
-layout, and `sky130_ip`, the [SKY130 IP](https://github.com/kadomoto-lab/sky130_ip) (28 analog cells with layouts,
-testbenches and specs; 34 digital cells, from a UART to an RV32I CPU). Projects live in the container; add `-v undine-projects:/home/undine/undine-projects` to keep them
+layout, `sky130_ip`, the [SKY130 IP](https://github.com/kadomoto-lab/sky130_ip) (28 analog cells with layouts,
+testbenches and specs; 34 digital cells, from a UART to an RV32I CPU), and `sky130_soc`, the
+[SoC examples](https://github.com/kadomoto-lab/sky130_soc) built from it (a SAR ADC and a PLL as Tiny Tapeout tiles, an
+RV32I microcontroller for Caravel, and a kit to derive your own). Projects live in the container; add `-v undine-projects:/home/undine/undine-projects` to keep them
 ([more](https://kadomoto-lab.github.io/undine-eda/getting-started/install/#docker)).
 
 Or open it in your browser with GitHub Codespaces (on your account's free quota; the port is private to you):
