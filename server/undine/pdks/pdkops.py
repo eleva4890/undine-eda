@@ -57,14 +57,6 @@ def _target(meta: dict, lock: dict | None) -> tuple | None:
     return ("id", locked if isinstance(locked, str) and locked else meta["pdk"])
 
 
-def _find(pdks: list[Pdk], variant: str, commit: str | None) -> Pdk | None:
-    """The install of exactly this variant and commit (commit None: a plain directory with no version)."""
-    if not commit:
-        return next((p for p in pdks if p.variant == variant and not p.commit), None)
-    matches = [p for p in pdks if p.variant == variant and p.commit and p.commit.startswith(commit.lower())]
-    return matches[0] if len({p.commit for p in matches}) == 1 else None
-
-
 def _install(prj, target: tuple, allow_network: bool) -> Pdk:
     """The installed PDK `target` (_target) stands for, a 12-character id expanded to its full commit
     (pdkpin.resolve_commit: an installed commit, else ciel ls-remote when the network is allowed). Refused when it is
@@ -83,7 +75,7 @@ def _install(prj, target: tuple, allow_network: bool) -> Pdk:
             return found
         variant, prefix = spec.split("@", 1)
         commit = pdkpin.resolve_commit(prefix, variant, pdks, allow_network)
-    found = _find(pdks, variant, commit)
+    found = pdkpin.find_install(pdks, variant, commit)
     if found is None:
         what = f"{variant}@{commit}" if commit else variant
         raise PinError(f"the PDK {what} is not installed here: run {_cmd('pdk fetch ' + prj.name)} first"
@@ -222,6 +214,10 @@ def _reinstall(pdk: Pdk) -> str:
 def _verified(pdk: Pdk, locked: dict, only_cached: bool = False) -> dict:
     """pdkpin.verify, with a file that vanished or cannot be read while the PDK is walked (a `ciel rm` or a fetch into
     it meanwhile) refused as a PinError, as a link in the PDK is."""
+    # The install was resolved uniquely. Verify its full commit without rewriting a short pin on disk.
+    prefix = locked.get("commit")
+    if prefix and pdk.commit and pdk.commit.startswith(prefix.lower()):
+        locked = {**locked, "commit": pdk.commit}
     try:
         return pdkpin.verify(pdk, locked, only_cached=only_cached)
     except OSError as e:
@@ -277,7 +273,7 @@ def pdk_block(prj, lock: dict | None, only_cached: bool = True) -> tuple[dict, l
                       f"{_cmd('pdk verify ' + prj.name + ' --pin')}")
         block.update(state="error", ok=False)
         return block, issues, notes
-    pdk = _find(list(prj.pdks.values()), locked.get("variant"), locked.get("commit") or None)
+    pdk = pdkpin.find_install(list(prj.pdks.values()), locked.get("variant"), locked.get("commit") or None)
     if pdk is None:
         block["state"] = "missing"
         issues.append(f"PDK {pid} is not installed here: run {_cmd('pdk fetch ' + prj.name)}"
@@ -347,6 +343,8 @@ def fetch_plan(prj, roots: list[Path], allow_network: bool = False) -> dict:
             raise PinError(f"{deps.LOCK} pins the PDK {locked.get('id')} from {source!r}, not from ciel: Undine "
                            f"fetches PDKs with ciel only; install it with that tool, or pin a ciel install "
                            f"(pdk verify --pin)")
+        if len(commit) < 40:
+            commit = pdkpin.resolve_commit(commit, variant, list(prj.pdks.values()) + installs(roots), allow_network)
         family = locked.get("family") or family_of(variant)
         libraries = list(locked["libraries"]) if isinstance(locked.get("libraries"), list) else None
         source = source[len(_CIEL):].strip()
@@ -411,7 +409,7 @@ def fetch(prj, plan: dict, on_output: Callable[[str], None] | None = None, http:
     with _fetching(root, plan, on_output):
         path = ciel.fetch(root, plan["family"], plan["variant"], plan["commit"], plan["libraries"], plan["source"],
                           on_output=on_output)
-        pdk = _find(installs([root]), plan["variant"], plan["commit"])
+        pdk = pdkpin.find_install(installs([root]), plan["variant"], plan["commit"])
         if pdk is None:                       # ciel.fetch checked the directory: only a broken layout gets here
             raise PinError(f"ciel installed {path}, but it is not found as a PDK under {root}")
         lock = deps.read_lock(prj.path)

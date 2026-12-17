@@ -259,26 +259,22 @@ class PdkMove(tuple):
 
 
 def pick_pdk(pdks: dict[str, Pdk], spec: str, pinned: str | None = None) -> Pdk | None:
-    """A PDK by id ("sky130A@8afc8346a57f") or by name ("sky130A"); for a name, the version undine.lock pins comes
-    first (`pinned`, a commit or its prefix: the pin does not move when another version becomes preferred), then a version
-    whose PCells Undine runs, of those a version Undine is tested with (the built-in profile's [[pdk]] tested =
-    true, in profile order), then the order of discovery."""
+    """Honor an exact id or a matching pin. For a bare name prefer usable PCells, then tested
+    commits in profile order, then discovery order."""
     from undine.pdks import profiledata
-    # a copy: the server's rescan adds and removes PDKs while requests read the dict
-    match = [x for x in list(pdks.values()) if x.id == spec or x.name == spec]
-    pin = (pinned or "").lower()
+    if "@" in spec:
+        return pdks.get(spec)
+    # Take a snapshot: a rescan can change the dictionary while requests read it.
+    candidates = [p for p in list(pdks.values()) if p.name == spec]
+    if pinned:
+        return pin.find_install(candidates, spec, pinned)
 
     def priority(pdk: Pdk):
-        commits = profiledata.tested_commits(pdk.family)
-        known = pdk.version in commits
-        rank = commits.index(pdk.version) if known else len(commits)
-        version = (pdk.version or "").lower()
-        pinned_version = pin and version and (pin.startswith(version) or version.startswith(pin))
-        return (pdk.id != spec, not pinned_version,
-                pcell.macros_dir(pdk) is None, rank)
+        tested = profiledata.tested_commits(pdk.family)
+        rank = tested.index(pdk.version) if pdk.version in tested else len(tested)
+        return pcell.macros_dir(pdk) is None, rank
 
-    match.sort(key=priority)
-    return match[0] if match else None
+    return min(candidates, key=priority, default=None)
 
 
 class Project:
@@ -393,14 +389,11 @@ class Project:
 
     def resolve_pdk(self, pdks: dict[str, Pdk]) -> Pdk | None:
         """Use the same install on open and rescan. A missing pin never selects a substitute."""
-        from undine.pdks import pdkops
-        pin = self._pdk_pin()
-        if pin.get("variant"):
-            return pdkops._find(list(pdks.values()), pin["variant"], pin.get("commit"))
-        if pin.get("id"):
-            return pdks.get(pin["id"])
-        pid = self.meta.get("pdk")
-        return pick_pdk(pdks, pid) if pid else None
+        locked = self._pdk_pin()
+        if locked.get("variant"):
+            return pin.find_install(list(pdks.values()), locked["variant"], locked.get("commit"))
+        spec = locked.get("id") or self.meta.get("pdk")
+        return pick_pdk(pdks, spec) if spec else None
 
     def _refuse_incompatible(self, lock: dict | None, new: Pdk) -> None:
         """IncompatiblePdk when a package the lock pins does not accept `new` (compat.locked_incompatible, the
