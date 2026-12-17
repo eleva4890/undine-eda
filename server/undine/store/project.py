@@ -262,8 +262,11 @@ def pick_pdk(pdks: dict[str, Pdk], spec: str, pinned: str | None = None) -> Pdk 
     """Honor an exact id or a matching pin. For a bare name prefer usable PCells, then tested
     commits in profile order, then discovery order."""
     from undine.pdks import profiledata
+    # A plain installation has the variant name as its exact id. A revision pin still wins for a bare name.
     if "@" in spec:
         return pdks.get(spec)
+    if not pinned and (plain := pdks.get(spec)) is not None:
+        return plain
     # Take a snapshot: a rescan can change the dictionary while requests read it.
     candidates = [p for p in list(pdks.values()) if p.name == spec]
     if pinned:
@@ -385,14 +388,16 @@ class Project:
         if pin.get("variant"):
             return pin if pin["variant"] == pid else {}
         locked = pin.get("id")
-        return pin if isinstance(locked, str) and locked.startswith(pid + "@") else {}
+        return pin if isinstance(locked, str) and (locked == pid or locked.startswith(pid + "@")) else {}
 
     def resolve_pdk(self, pdks: dict[str, Pdk]) -> Pdk | None:
         """Use the same install on open and rescan. A missing pin never selects a substitute."""
         locked = self._pdk_pin()
         if locked.get("variant"):
             return pin.find_install(list(pdks.values()), locked["variant"], locked.get("commit"))
-        spec = locked.get("id") or self.meta.get("pdk")
+        if locked.get("id"):
+            return pdks.get(locked["id"])
+        spec = self.meta.get("pdk")
         return pick_pdk(pdks, spec) if spec else None
 
     def _refuse_incompatible(self, lock: dict | None, new: Pdk) -> None:

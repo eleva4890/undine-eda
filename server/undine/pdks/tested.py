@@ -26,7 +26,10 @@ TESTED: dict[str, dict[str, dict[str, tuple[bool, bool]]]] = {
     # the OSDI models at mos_tt / mos_ss / mos_ff; drc(full): M1.a in a cell and in the top cell, clean on sg13g2_inv_1,
     # with rules the KLayout deck's default run leaves out (M1.d, Gat.e minimum areas, LU.a / LU.b tap distances on a
     # lone PCell). SG13CMOS5L: its DRC deck runs, Magic DRC as SG13G2 (M1.a, in a test); not exercised otherwise
-    "ihp-sg13": {"1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)}},
+    "ihp-sg13": {
+        "1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
+        "1.0.1": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
+    },
 }
 
 

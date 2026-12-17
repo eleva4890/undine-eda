@@ -163,8 +163,9 @@ A new project is pinned to one exact PDK version:
     ```
 
 <a id="bare-pdk-name"></a>
-You can specify an exact id or a name such as `sky130A`. For a name, Undine prefers installations whose PCells
-it can run. Among equally usable installations, it prefers tested commits in profile order, then discovery order.
+You can specify an exact id or a name such as `sky130A`. A plain installation without a revision uses its name as its
+exact id. If it is present, Undine keeps it even after a Ciel installation appears. Otherwise, for a name without
+a pin, Undine prefers installations whose PCells it can run. Among equally usable installations, it prefers tested commits in profile order, then discovery order.
 For SG13G2, `e73adb40` comes before `89d42ee6`. The new project records the selected id.
 
 `project.json` names the PDK by its id:
@@ -184,7 +185,9 @@ checkout on another machine can tell when it has another PDK version. A lock of 
 project opens without a PDK. A short commit in a format 2 lock must identify a single installed revision.
 Install the indicated revision and rescan, or change the PDK explicitly. Opening and rescanning leave the lock
 unchanged. Without a matching
-pin, Undine [selects a version by name](#bare-pdk-name). An explicit id in `project.json` takes precedence.
+pin, Undine [selects a version by name](#bare-pdk-name). When opening the project, an explicit versioned id in
+`project.json` takes precedence. If it disagrees with the lock, `pdk verify` and `pdk fetch` still target the
+lock. Use `set-pdk` to update both. If two revisions share an id, check the PDK root order and rescan.
 
 The PDK badge at the top of the window shows the project's PDK:
 

@@ -213,3 +213,26 @@ def test_ambiguous_pin_does_not_fall_back_to_the_preferred_install(tmp_path, len
     assert pdkops.verify(prj)["state"] == "missing"
     with pytest.raises(pin.PinError, match="several installed commits"):
         pdkops.fetch_plan(prj, [tmp_path / "pdks"])
+
+
+def test_hidden_full_commit_explains_the_id_collision(tmp_path):
+    prj = _pinned(tmp_path, SKY)
+    _meta(prj, pdk="sky130A")
+    _tree(tmp_path / "pdks", SKY[:12] + "0" * 28)
+    prj.pdks = discover([tmp_path / "pdks"])
+    assert prj.pdk is None
+    result = pdkops.verify(prj)
+    assert result["state"] == "missing"
+    with pytest.raises(pin.PinError, match="hidden"):
+        pdkops.fetch_plan(prj, [tmp_path / "pdks"])
+    for message in (result["warnings"][0], deps.status(prj)["issues"][0]):
+        assert "hidden" in message and SKY in message and "pdk fetch" not in message
+
+
+def test_fetch_rejects_a_non_string_commit(tmp_path):
+    prj = _pinned(tmp_path, SKY)
+    lock = deps.read_lock(prj.path)
+    lock["pdk"]["commit"] = 12345678
+    deps.write_lock(prj.path, lock)
+    with pytest.raises(pin.PinError, match="commit"):
+        pdkops.fetch_plan(prj, [tmp_path / "pdks"])

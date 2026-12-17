@@ -487,3 +487,38 @@ def test_rescan_honours_a_bare_name_with_a_lock(tmp_path, fmt, length, family, n
     prj.meta["pdk"] = f"{name}@{new[:12]}"
     prj.save()
     assert srv.project("p").pdk.commit == new
+
+
+@pytest.mark.parametrize("family,name", [("ihp-sg13", "ihp-sg13g2"), ("sky130", "sky130A"), ("gf180mcu", "gf180mcuD")])
+def test_rescan_keeps_plain_install_when_ciel_appears(tmp_path, family, name):
+    from undine.pdks import profiledata
+    base = tmp_path / "pdks"
+    plain = base / name
+    (plain / "libs.tech").mkdir(parents=True)
+    srv, _ = _server(tmp_path, [base])
+    prj = srv.store.create("p", name)
+    prj.create_library("lib")
+    db = srv.db("p", "lib")
+    lock = prj.path / "undine.lock"
+    before = lock.read_bytes()
+    assert deps.read_lock(prj.path)["pdk"] == name
+    commit = profiledata.tested_commits(family)[0]
+    (base / "ciel" / family / "versions" / commit / name / "libs.tech").mkdir(parents=True)
+    srv.rescan_pdks()
+    assert srv.db("p", "lib") is db and db.pdk.root == plain
+    assert srv.store.get("p").pdk.root == plain
+    assert pdkops.pdk_block(prj, deps.read_lock(prj.path))[0]["state"] == "not pinned"
+    assert pdkops.verify(prj)["state"] == "not pinned"
+    assert lock.read_bytes() == before
+    another = srv.store.create("another", name)
+    (another.path / "undine.lock").unlink()
+    assert srv.store.get("another").pdk.root == plain
+    (plain / "libs.tech").rmdir()
+    srv.rescan_pdks()
+    assert prj.pdk is None and pdkops.verify(prj)["state"] == "missing"
+    assert lock.read_bytes() == before
+    (plain / "libs.tech").mkdir()
+    srv.rescan_pdks()
+    pdkops.verify(prj, pin=True)
+    assert deps.read_lock(prj.path)["pdk"]["commit"] is None
+    assert srv.store.get("p").pdk.root == plain
