@@ -46,7 +46,7 @@ def _no_result(state: str, warnings: list[str] | None = None) -> dict:
 
 def _target(meta: dict, lock: dict | None) -> tuple | None:
     """What upgrade pins, without looking at the disk: None (project.json asks for no PDK), ('pin', variant, commit)
-    for a format 2 pin, or ('id', spec) for a format 1 id or project.json's requirement. The lock's pin wins over
+    for a format 2 pin or a plain install, or ('id', spec) for a versioned id or project.json. The lock's pin wins over
     project.json's: the lock is the pin, and a requirement that disagrees with it is reported (pdk_block), not
     silently followed (set-pdk moves both)."""
     if not meta.get("pdk"):
@@ -54,15 +54,19 @@ def _target(meta: dict, lock: dict | None) -> tuple | None:
     locked = (lock or {}).get("pdk")
     if isinstance(locked, dict) and locked.get("variant"):
         return ("pin", locked["variant"], locked.get("commit") or None)
+    if isinstance(locked, str) and locked and "@" not in locked:
+        return ("pin", locked, None)          # format 1 id of a plain installation
     return ("id", locked if isinstance(locked, str) and locked else meta["pdk"])
 
 
-def _find(pdks: list[Pdk], variant: str, commit: str | None) -> Pdk | None:
-    """The install of exactly this variant and commit (commit None: a plain directory with no version)."""
-    if not commit:
-        return next((p for p in pdks if p.variant == variant and not p.commit), None)
-    matches = [p for p in pdks if p.variant == variant and p.commit and p.commit.startswith(commit.lower())]
-    return matches[0] if len({p.commit for p in matches}) == 1 else None
+def _hidden_install(pdks: list[Pdk], variant: str, commit: str | None) -> str | None:
+    """A fetch cannot fix a full commit hidden by a different install with the same short id."""
+    if isinstance(commit, str):
+        for p in pdks:
+            if p.variant == variant and commit.lower() in p.extra.get("shadowed_commits", ()):
+                return (f"PDK {variant}@{commit} is installed but hidden by {p.root} (same id {p.id}). "
+                        "Check the PDK roots and rescan.")
+    return None
 
 
 def _install(prj, target: tuple, allow_network: bool) -> Pdk:
@@ -83,8 +87,10 @@ def _install(prj, target: tuple, allow_network: bool) -> Pdk:
             return found
         variant, prefix = spec.split("@", 1)
         commit = pdkpin.resolve_commit(prefix, variant, pdks, allow_network)
-    found = _find(pdks, variant, commit)
+    found = pdkpin.find_install(pdks, variant, commit)
     if found is None:
+        if hidden := _hidden_install(pdks, variant, commit):
+            raise PinError(hidden)
         what = f"{variant}@{commit}" if commit else variant
         raise PinError(f"the PDK {what} is not installed here: run {_cmd('pdk fetch ' + prj.name)} first"
                        if commit else f"the PDK {what} (a plain directory, no version) is not installed here: "
@@ -222,6 +228,10 @@ def _reinstall(pdk: Pdk) -> str:
 def _verified(pdk: Pdk, locked: dict, only_cached: bool = False) -> dict:
     """pdkpin.verify, with a file that vanished or cannot be read while the PDK is walked (a `ciel rm` or a fetch into
     it meanwhile) refused as a PinError, as a link in the PDK is."""
+    # The install was resolved uniquely. Verify its full commit without rewriting a short pin on disk.
+    prefix = locked.get("commit")
+    if prefix and pdk.commit and pdk.commit.startswith(prefix.lower()):
+        locked = {**locked, "commit": pdk.commit}
     try:
         return pdkpin.verify(pdk, locked, only_cached=only_cached)
     except OSError as e:
@@ -252,7 +262,10 @@ def pdk_block(prj, lock: dict | None, only_cached: bool = True) -> tuple[dict, l
         if requested and here is None:
             block["state"] = "missing"
             missing = locked if isinstance(locked, str) and locked.startswith(requested + "@") else requested
-            issues.append(f"PDK {missing} is not installed here: run {_cmd('pdk fetch ' + prj.name)}")
+            if locked == requested and "@" not in requested:
+                issues.append(f"PDK {missing} (a plain directory, no version) is not installed here: install it under a PDK root")
+            else:
+                issues.append(f"PDK {missing} is not installed here: run {_cmd('pdk fetch ' + prj.name)}")
         elif lock is None:
             block["state"] = "not locked"
         elif block["locked"] != block["installed"]:
@@ -277,12 +290,16 @@ def pdk_block(prj, lock: dict | None, only_cached: bool = True) -> tuple[dict, l
                       f"{_cmd('pdk verify ' + prj.name + ' --pin')}")
         block.update(state="error", ok=False)
         return block, issues, notes
-    pdk = _find(list(prj.pdks.values()), locked.get("variant"), locked.get("commit") or None)
+    pdks = list(prj.pdks.values())
+    pdk = pdkpin.find_install(pdks, locked.get("variant"), locked.get("commit") or None)
     if pdk is None:
         block["state"] = "missing"
-        issues.append(f"PDK {pid} is not installed here: run {_cmd('pdk fetch ' + prj.name)}"
-                      if locked.get("commit") else
-                      f"PDK {pid} (a plain directory, no version) is not installed here: install it under a PDK root")
+        if hidden := _hidden_install(pdks, locked.get("variant"), locked.get("commit")):
+            issues.append(hidden)
+        elif locked.get("commit"):
+            issues.append(f"PDK {pid} is not installed here: run {_cmd('pdk fetch ' + prj.name)}")
+        else:
+            issues.append(f"PDK {pid} (a plain directory, no version) is not installed here: install it under a PDK root")
         block["ok"] = False
         return block, issues, notes
     block["installed"] = pdk.id
@@ -339,6 +356,8 @@ def fetch_plan(prj, roots: list[Path], allow_network: bool = False) -> dict:
     locked = (lock or {}).get("pdk")
     if isinstance(locked, dict):
         variant, commit = locked.get("variant"), locked.get("commit")
+        if commit is not None and not isinstance(commit, str):
+            raise PinError(f"{deps.LOCK}: expected a PDK commit string")
         if not variant or not commit:
             raise PinError(f"{deps.LOCK} pins the PDK {locked.get('id') or variant} with no commit to fetch: a "
                            f"plain directory is installed by hand")
@@ -347,6 +366,10 @@ def fetch_plan(prj, roots: list[Path], allow_network: bool = False) -> dict:
             raise PinError(f"{deps.LOCK} pins the PDK {locked.get('id')} from {source!r}, not from ciel: Undine "
                            f"fetches PDKs with ciel only; install it with that tool, or pin a ciel install "
                            f"(pdk verify --pin)")
+        if len(commit) < 40:
+            commit = pdkpin.resolve_commit(commit, variant, list(prj.pdks.values()) + installs(roots), allow_network)
+        if hidden := _hidden_install(list(prj.pdks.values()), variant, commit):
+            raise PinError(hidden)
         family = locked.get("family") or family_of(variant)
         libraries = list(locked["libraries"]) if isinstance(locked.get("libraries"), list) else None
         source = source[len(_CIEL):].strip()
@@ -411,7 +434,7 @@ def fetch(prj, plan: dict, on_output: Callable[[str], None] | None = None, http:
     with _fetching(root, plan, on_output):
         path = ciel.fetch(root, plan["family"], plan["variant"], plan["commit"], plan["libraries"], plan["source"],
                           on_output=on_output)
-        pdk = _find(installs([root]), plan["variant"], plan["commit"])
+        pdk = pdkpin.find_install(installs([root]), plan["variant"], plan["commit"])
         if pdk is None:                       # ciel.fetch checked the directory: only a broken layout gets here
             raise PinError(f"ciel installed {path}, but it is not found as a PDK under {root}")
         lock = deps.read_lock(prj.path)

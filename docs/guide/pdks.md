@@ -164,9 +164,10 @@ A new project is pinned to one exact PDK version:
     ```
 
 <a id="bare-pdk-name"></a>
-You can give a full id or a bare name. A bare name such as `sky130A` picks a version: a version whose PCells Undine
-runs before one whose PCells it does not, the tested version before the others, then the first found. The project
-records the exact id it picked.
+You can specify an exact id or a name such as `sky130A`. A plain installation without a revision uses its name as its
+exact id. If it is present, Undine keeps it even after a Ciel installation appears. Otherwise, for a name without
+a pin, Undine prefers installations whose PCells it can run. Among equally usable installations, it prefers tested commits in profile order, then discovery order.
+For SG13G2, `e73adb40` comes before `89d42ee6`. The new project records the selected id.
 
 `project.json` names the PDK by its id:
 
@@ -182,8 +183,12 @@ The project's [`undine.lock`](libraries.md#undinelock) records the same id, next
 checkout on another machine can tell when it has another PDK version. A lock of format 2 pins more: the PDK's files
 ([Pinning the PDK by its files](#pinning-the-pdk-by-its-files)). If `project.json` gives only a name such as
 `"pdk": "sky130A"`, Undine honors the matching revision in either lock format. If that revision is missing, the
-project opens without a PDK. Install the indicated revision or change the PDK explicitly. Without a matching
-pin, Undine [selects a version by name](#bare-pdk-name). An explicit id in `project.json` takes precedence.
+project opens without a PDK. A short commit in a format 2 lock must identify a single installed revision.
+Install the indicated revision and rescan, or change the PDK explicitly. Opening and rescanning leave the lock
+unchanged. Without a matching
+pin, Undine [selects a version by name](#bare-pdk-name). When opening the project, an explicit versioned id in
+`project.json` takes precedence. If it disagrees with the lock, `pdk verify` and `pdk fetch` still target the
+lock. Use `set-pdk` to update both. If two revisions share an id, check the PDK root order and rescan.
 
 The PDK badge at the top of the window shows the project's PDK:
 
@@ -386,6 +391,18 @@ first`. Moving to the PDK the project names already is never refused.
 
     A plain git dependency (no `undine-package.toml`) or a package with no `[pdk]` is not checked. A library drawn on
     another PDK version may need its layouts checked again (DRC and LVS) after the move.
+
+**Reusing IHP PCells after a move**
+
+SG13G2 installations without a revision and SG13G2 at `89d42ee6` keep the original cell names
+and metadata so that regenerating a cell preserves its content hash. Other versioned SG13G2 installations
+and SG13CMOS5L include the PDK revision and technology in the cell name's
+hash. SKY130 and GF180MCU names are unchanged.
+
+Save your edits before changing the PDK or upgrading Undine. If a generated cell appears stale, regenerate
+it from the schematic and check the layout again. Undo or redo can fail when a recorded operation needs
+to regenerate a cell under its old name. Replaying unsaved edits can skip that operation. A change made
+in place to an unversioned PDK directory cannot be detected from the cell name.
 
 ### Versions no longer supported
 

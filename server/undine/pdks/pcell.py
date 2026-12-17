@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 from undine.pdks.pdk import Pdk
+from undine.pdks.tested import LEGACY_G2_COMMIT
 
 WORKER = Path(__file__).with_name("pcell_worker.py")
 GEN_VERSION = 3  # bump when the generated geometry changes (cell names embed it); 3: open_pdks 2025 PCell code
@@ -134,13 +135,13 @@ def gen_version(pcell: str, params: dict) -> int:
     return GEN_VERSION
 
 
-# Preserve the pre-versioning name for the original Ciel release and plain SG13G2 roots.
-_LEGACY_G2_IDS = {"ihp-sg13g2", "ihp-sg13g2@89d42ee6d2fd"}
-
-
 def _origin(pdk: Pdk | None) -> dict:
     """IHP variants share PCell names and a KLayout library name, but not the technology."""
     if not pdk or getattr(pdk, "family", None) != "ihp-sg13":
+        return {}
+    # Persisted metadata contributes to the content hash used by checkpoint restore.
+    # Preserve both the name and the original metadata for legacy SG13G2 cells.
+    if pdk.name == "ihp-sg13g2" and pdk.commit in (None, LEGACY_G2_COMMIT):
         return {}
     lib = _profile(pdk).pcell_lib
     return {"pdk": pdk.id, "technology": lib.technology if lib else None, "commit": pdk.commit}
@@ -148,8 +149,7 @@ def _origin(pdk: Pdk | None) -> dict:
 
 def cell_name(pcell: str, params: dict, pdk: Pdk | None = None) -> str:
     key = [gen_version(pcell, params), params]
-    origin = _origin(pdk)
-    if origin and origin["pdk"] not in _LEGACY_G2_IDS:
+    if origin := _origin(pdk):
         key.append(origin)
     h = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
     base = str(params.get("type") or pcell)
@@ -166,7 +166,10 @@ def generate(pdk: Pdk, pcell: str, params: dict) -> tuple[Path, str, dict]:
         raise KeyError(f"no PCell {pcell}")
     name = cell_name(pcell, params, pdk)
     tmp = Path(tempfile.mkdtemp(prefix="undine-pcell-")) / f"{name}.oas"
-    out = _run({**spec(pdk), "origin": _origin(pdk)}, ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()
+    sp = spec(pdk)
+    if origin := _origin(pdk):
+        sp = {**sp, "origin": origin}
+    out = _run(sp, ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()
     info = json.loads(out[-1])
     if info["bbox"][0] > info["bbox"][2]:
         raise RuntimeError(f"PCell {pcell} produced no geometry for {params}")

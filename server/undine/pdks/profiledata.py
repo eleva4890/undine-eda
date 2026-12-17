@@ -20,6 +20,7 @@ name and version, as any package) and a profile.toml:
     [[pdk]]                       # the PDK commits the profile knows
     commit = "8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
     tested = true                 # Undine's tests run on it: the default to install (tested_commits)
+    verified_variants = ["sky130A"]  # optional subset of variants tested on this commit
     license = "Apache-2.0"
     compat = ["sky130/2025"]      # the compatibility tags it is in
     [pdk.tree.sky130A]            # its expected tree hashes, per variant and part
@@ -50,6 +51,7 @@ import types
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 try:
@@ -71,7 +73,7 @@ SWITCH_MODES = ("flags", "tags", "negated")  # Profile.drc_switches, as Profile.
 _TOP = ("schema", "undine", "family", "profile", "pdk")
 _PROFILE_ONLY = ("name", "variants")
 _UNDINE_SIDE = ("verified", "magic_drc")     # Undine's table (tested.py), never the profile's
-_PDK_KEYS = ("commit", "compat", "tested", "license", "tree")
+_PDK_KEYS = ("commit", "compat", "tested", "license", "tree", "verified_variants")
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SHA = re.compile(r"^sha256:[0-9a-f]{64}$")
 _DOTTED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
@@ -97,13 +99,14 @@ class ProfileError(ValueError):
 
 @dataclass(frozen=True)
 class PdkEntry:
-    """A PDK commit a profile knows: its compatibility tags, whether Undine's tests run on it, its licence, and its
-    expected tree hashes ({variant: {part: "sha256:<hex>"}}; none yet: listed, not verifiable)."""
+    """A PDK commit a profile knows: its compatibility tags, whether Undine's tests run on it, its licence,
+    optional subset of verified variants, and expected tree hashes ({variant: {part: "sha256:<hex>"}}; none yet: listed, not verifiable)."""
     commit: str
     compat: tuple[str, ...] = ()
     tested: bool = False
     license: str | None = None
     tree: dict = field(default_factory=dict)
+    verified_variants: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -117,9 +120,10 @@ class ProfileSet:
     variants: dict
     pdk: tuple = ()
 
-    def tested_commits(self) -> tuple[str, ...]:
+    def tested_commits(self, variant: str | None = None) -> tuple[str, ...]:
         """The commits Undine's tests run on (tested = true), in file order: the first is the one to install."""
-        return tuple(e.commit for e in self.pdk if e.tested)
+        return tuple(e.commit for e in self.pdk if e.tested and (
+            variant is None or e.verified_variants is None or variant in e.verified_variants))
 
 
 # ------------------------------------------------------------------ errors and paths
@@ -361,6 +365,16 @@ class _Reader:
                     raise self.err(["pdk", i, "compat", j], f"{c!r} is not a tag of {family}",
                                    f"write {family}/<tag>, the tag lower-case letters, digits, '.', '_' and '-'")
             tested_ = self.value(t.get("tested", False), bool, ["pdk", i, "tested"])
+            verified = None
+            if "verified_variants" in t:
+                path = ["pdk", i, "verified_variants"]
+                verified = self.value(t["verified_variants"], tuple[str, ...], path)
+                if not tested_ or not verified:
+                    raise self.err(path, "expected a tested commit and at least one variant",
+                                   "use tested = true and list the tested variants")
+                for j, variant in enumerate(verified):
+                    if variant not in variants or variant in verified[:j]:
+                        raise self.err(path + [j], f"unknown or repeated variant {variant!r}", "list each profile variant at most once")
             license = t.get("license")
             if license is not None and (not isinstance(license, str) or not license.strip()):
                 raise self.err(["pdk", i, "license"], f"{license!r} is not a licence",
@@ -376,7 +390,7 @@ class _Reader:
                     if _path_problem(part) or not isinstance(h, str) or not _SHA.match(h):
                         raise self.err(["pdk", i, "tree", var, part], "not a relative part and a tree hash",
                                        'write "libs.tech" = "sha256:<64 hex>"')
-            out.append(PdkEntry(commit=commit, compat=compat, tested=tested_, license=license, tree=tree))
+            out.append(PdkEntry(commit=commit, compat=compat, tested=tested_, license=license, tree=tree, verified_variants=verified))
         return tuple(out)
 
     # ------------------------------------------------------------- checks beyond types
@@ -390,6 +404,10 @@ class _Reader:
                 if (problem := _path_problem(x)) or (k not in _TEMPLATES and ("{" in x or "}" in x)
                                                       and (problem := "holds a brace, which only a template has")):
                     raise self.err(path + [k] + j, f"{x!r} {problem}", "write a path relative to where it is read")
+        for deck in p.drc_sparse:
+            if not any(fnmatchcase(deck, Path(pattern).name) for pattern in (*p.drc_klayout, *p.drc_extra)):
+                raise self.err(path + ["drc_sparse", deck], "unknown DRC deck",
+                               "name a deck listed in drc_klayout or drc_extra")
         for j, (name, rel) in enumerate(p.model_vars):
             if not re.fullmatch(r"[A-Za-z0-9_]+", name):     # a Tcl variable (GF180's 180MCU_MODELS)
                 raise self.err(path + ["model_vars", j, 0], f"{name!r} is not a variable name",
@@ -561,8 +579,22 @@ def builtin_for(family: str | None) -> ProfileSet | None:
     return next((s for s in builtin() if s.family == family), None)
 
 
-def tested_commits(family: str | None) -> tuple[str, ...]:
+def tested_commits(family: str | None, variant: str | None = None) -> tuple[str, ...]:
     """The PDK commits of a ciel family that Undine's tests run on, from the built-in profiles (install-time facts:
     pick_pdk, setup.sh, `pixi run pdk`); the first is the one to install. () for a family with no built-in profile."""
     s = builtin_for(family)
-    return s.tested_commits() if s else ()
+    return s.tested_commits(variant) if s else ()
+
+
+def revision_warning(variant: str, commit: str | None) -> str | None:
+    """Only restrict profiles that opt into per-revision verification."""
+    from undine.pdks.pdk import family_of
+    profiles = builtin_for(family_of(variant))
+    if not profiles or not any(e.verified_variants is not None for e in profiles.pdk):
+        return None
+    revisions = profiles.tested_commits(variant)
+    if commit in revisions:
+        return None
+    if not revisions:
+        return f"No tested revision for {variant}"
+    return f"{variant} tested revisions: " + ", ".join(c[:8] for c in revisions)

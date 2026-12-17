@@ -1,4 +1,4 @@
-"""Schematic-driven layout on GF180MCU and IHP SG13: their symbols' devices map to the PDKs' own PCells (lengths as
+"""Schematic-driven layout on GF180MCU and IHP SG13G2: their symbols' devices map to the PDKs' own PCells (lengths as
 SPICE values, the fingers and m as more fingers), multi-finger devices are strapped by the profile's rules into one
 device, and each PDK's decks see one DRC-clean device with the schematic's total width."""
 import json
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest  # noqa: E402
 
 from undine.agents import agent_tools as T  # noqa: E402
-from undine.pdks import pcell, tested  # noqa: E402
+from undine.pdks import pcell, profiledata  # noqa: E402
 from undine.schematics import schematic
 from undine.layouts import sdl
 from undine import tools
@@ -77,9 +77,8 @@ def _wait(job):
 @pytest.mark.parametrize("name", list(CASES))
 def test_strapped_devices_are_one_drc_clean_device(name):
     pdks = installed_pdks()
-    from undine.store.project import pick_pdk
-    pdk = pick_pdk({k: p for k, p in pdks.items() if p.name == name and pcell.available(p)}, name)
-    if pdk and not tested.exercised(name, pdk.commit):
+    pdk = next((p for p in pdks.values() if p.name == name and pcell.available(p)), None)
+    if name == "ihp-sg13cmos5l" and pdk and profiledata.revision_warning(name, pdk.commit):
         pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name}, its PCell environment or KLayout is not installed")

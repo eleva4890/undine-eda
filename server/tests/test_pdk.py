@@ -65,6 +65,13 @@ def test_ciel_puts_both_ihp_processes_under_one_family():
     from undine.pdks import profiledata
     current = replace(c5, version=profiledata.tested_commits("ihp-sg13")[0])
     assert current.public()["profile"]["verified"] and current.public()["profile"]["pcells"]
+    from undine.store.project import pick_pdk
+    unknown = replace(c5, version="1" * 40)
+    installs = {p.id: p for p in (unknown, c5)}
+    assert pick_pdk(installs, c5.name) is unknown  # the G2-only revision has no special priority
+    installs[current.id] = current
+    assert pick_pdk(installs, c5.name) is current
+    assert pick_pdk(installs, c5.name, pinned=c5.commit) is c5
     assert "e73adb40" in c5.public()["profile"]["limits"][0]
     assert not any("e73adb40" in item for item in current.public()["profile"]["limits"])
     assert any("MOSCAP" in item for item in current.public()["profile"]["limits"])
@@ -176,7 +183,8 @@ def test_a_bare_pdk_name_picks_the_supported_version():
         pcell.macros_dir = runs
 
 
-def test_ihp_prefers_profile_order_and_keeps_the_pin(tmp_path):
+def test_ihp_prefers_profile_order_and_keeps_the_pin(tmp_path, monkeypatch):
+    from undine.pdks import pcell
     from undine.pdks import profiledata
     from undine.pdks.pdk import Pdk
     from undine.store.project import pick_pdk
@@ -191,6 +199,10 @@ def test_ihp_prefers_profile_order_and_keeps_the_pin(tmp_path):
         assert pick_pdk(pdks, name, pinned=old.commit) is old
         assert pick_pdk(pdks, new.id, pinned=old.commit) is new
     assert pick_pdk({old.id: old}, name) is old
+    assert pick_pdk({new.id: new}, name, pinned=old.commit) is None
+    monkeypatch.setattr(pcell, "macros_dir", lambda p: tmp_path if p is old else None)
+    assert pick_pdk(pdks, name) is old
+    assert pick_pdk(pdks, name, pinned=new.commit[:12]) is new
 
 
 def test_family_of_follows_ciel_and_fixes_a_plain_ihp_root():

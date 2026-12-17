@@ -1,6 +1,7 @@
-"""Verification setup errors cannot strand queued jobs and prevent closing a proposal."""
+"""Verification job setup, tool exits and incomplete KLayout reports."""
 import dataclasses
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -102,22 +103,68 @@ def test_empty_drc_report_is_not_clean(tmp_path):
     assert verify.drc_summary(path, allow_empty=True) == {"total": 0, "categories": [], "rules": 0}
 
 
-@pytest.mark.parametrize("result,summary,expected", [
-    ("result.lyrdb", {"total": 0, "rules": 1}, "failed"),
-    ("result.lvsdb", {"match": True, "circuits": [{"status": "Match"}]}, "failed"),
-    ("result.lvsdb", {"match": False, "circuits": []}, "failed"),
-    ("result.lvsdb", {"match": False, "circuits": [{"status": "NoMatch"}]}, "done"),
+@pytest.mark.parametrize("deck,tags,allowed", [
+    ("main.drc", "density", True),
+    ("main.drc", "density,antenna", False),
+    ("main.drc", "antenna", False),
+    ("other.drc", "density", False),
 ])
-def test_nonzero_exit_with_a_report(tmp_path, result, summary, expected):
+def test_empty_drc_requires_the_listed_deck_and_exact_tags(tmp_path, monkeypatch, deck, tags, allowed):
+    profile = dataclasses.replace(pdkprofile.GENERIC, drc_switches="tags", drc_sparse={"main.drc": "density"})
+    pdk = SimpleNamespace(profile=profile, name="test", decks_dir=tmp_path)
+    monkeypatch.setattr(verify, "decks", lambda _: {"drc": ["main.drc", "other.drc"], "extra": []})
+    monkeypatch.setattr(verify, "_klayout", lambda: "klayout")
+    layout = kdb.Layout()
+    layout.create_cell("top")
+
+    def empty_report(job, argv, **kwargs):
+        verify.krdb.ReportDatabase("empty").save(str(job.path / "result.lyrdb"))
+        return SimpleNamespace(wait=lambda **kw: 0)
+
+    jobs = sim.Jobs()
+    monkeypatch.setattr(jobs, "step", empty_report)
+    try:
+        job = verify.start_drc(jobs, tmp_path, pdk, layout, "top", "l", deck, {"decks": tags})
+        deadline = time.monotonic() + 10
+        while job.status()["state"] in ("queued", "running"):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        st = job.status()
+        assert st["state"] == ("done" if allowed else "failed") and st["rc"] == 0, st
+        if not allowed:
+            assert "no rule categories" in st["error"]
+    finally:
+        jobs.close()
+
+
+@pytest.mark.parametrize("rc,result,summary,expected", [
+    (0, "result.lvsdb", {"match": False, "circuits": [], "error": "no circuit pairs"}, "failed"),
+    (0, "result.lvsdb", {"match": False, "circuits": [{"status": "NoMatch"}]}, "done"),
+    (1, "result.lyrdb", {"total": 0, "rules": 1}, "failed"),
+    (-11, "result.lyrdb", {"total": 0, "rules": 0}, "failed"),
+    (1, "result.lvsdb", {"match": True, "circuits": [{"status": "Match"}]}, "failed"),
+    (1, "result.lvsdb", {"match": False, "circuits": []}, "failed"),
+    (1, "result.lvsdb", {"match": False, "circuits": [{"status": "Skipped"}]}, "failed"),
+    (1, "result.lvsdb", {"match": False, "circuits": [{"status": "MatchWithWarning"}]}, "failed"),
+    (1, "result.lvsdb", {"match": False, "circuits": [{"status": "NoMatch"}], "error": "incomplete"}, "failed"),
+    (-11, "result.lvsdb", {"match": False, "circuits": [{"status": "NoMatch"}]}, "failed"),
+    (1, "result.lvsdb", {"match": False, "circuits": [{"status": "NoMatch"}]}, "done"),
+    (1, "result.lvsdb", {"match": False, "circuits": [{"status": "Mismatch"}, {"status": "Skipped"}]}, "done"),
+])
+def test_klayout_result_and_exit(tmp_path, rc, result, summary, expected):
     state = {}
 
     def record(job, **values):
         state.update(values)
         return True
 
-    jobs = SimpleNamespace(record=record, step=lambda *a, **kw: SimpleNamespace(wait=lambda **kw: 1),
+    jobs = SimpleNamespace(record=record, step=lambda *a, **kw: SimpleNamespace(wait=lambda **kw: rc),
                            untrack=lambda job: None)
-    job = SimpleNamespace(path=tmp_path, id="example", cancelled=False, log=lambda size: "exit code 1")
+    job = SimpleNamespace(path=tmp_path, id="example", cancelled=False, log=lambda size: f"exit code {rc}")
     (tmp_path / result).touch()
     verify._run(jobs, job, ["klayout"], lambda job: {"summary": summary}, result)
-    assert state["state"] == expected and state["rc"] == 1, state
+    assert state["state"] == expected and state["rc"] == rc, state
+    if expected == "done":
+        assert state["summary"] == summary
+    elif "error" in summary:
+        assert state["error"] == summary["error"]

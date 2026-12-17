@@ -705,7 +705,7 @@ so results that used a changed field become outdated, and the others do not.
 *Implemented (phase 6, pdks/profiledata.py, pdks/formulas.py, pdks/tested.py):* one package per ciel family, not per
 process (decided): `profile_ihp_sg13`'s `profile.toml` has a `[[profile]]` for SG13G2 and one for SG13CMOS5L, each
 naming the PDK variants it describes. Undine's built-in copies are in undine-eda at
-`server/undine/data/profiles/<package>/`: an `undine-package.toml` (the package's name and version, 1.0.0 now, and
+`server/undine/data/profiles/<package>/`: an `undine-package.toml` (the package's name and version, and
 `[files] include = ["profile.toml"]`) and the `profile.toml`, so that an index line's `subdir` can point at them and the
 built-in fallback is the published package byte for byte. A key is the `Profile` field of its name (`name` is
 `Profile.family`) and is converted by the field's annotation: a list becomes a tuple, a table a dataclass, an integer

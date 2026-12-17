@@ -13,6 +13,9 @@ A profile version this table does not list (newer than this Undine, from an inde
 """
 from __future__ import annotations
 
+# SG13G2 cells from this release predate revision-aware names and metadata.
+LEGACY_G2_COMMIT = "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"
+
 TESTED: dict[str, dict[str, dict[str, tuple[bool, bool]]]] = {
     # sky130A_mr.drc has none of Magic's MV diff / tap rules (diff/tap.14-17) and checks the MIM spacings (capm.11,
     # met3.3c) otherwise: a PCell's 0.45 um butted tap on a 5 V device is clean in KLayout and diff/tap.16 in Magic
@@ -22,12 +25,13 @@ TESTED: dict[str, dict[str, dict[str, tuple[bool, bool]]]] = {
     # before KLayout's; drc(full) exercised on gf180mcuA / D: a wire too narrow (M1.1) in a cell and in the top cell,
     # clean on gf180mcu_fd_sc_mcu7t5v0__inv_1 and the nfet / pfet PCells
     "gf180mcu": {"1.0.0": {"gf180mcu": (True, True)}},
-    # ihp-sg13g2 (89d42ee6): KLayout DRC of sg13g2_inv_1 (clean) and LVS against its CDL (matches), ngspice 47 with
+    # ihp-sg13g2 (e73adb40 and 89d42ee6): sg13g2_inv_1 passes KLayout DRC and LVS against its CDL, ngspice 47 with
     # the OSDI models at mos_tt / mos_ss / mos_ff; drc(full): M1.a in a cell and in the top cell, clean on sg13g2_inv_1,
     # with rules the KLayout deck's default run leaves out (M1.d, Gat.e minimum areas, LU.a / LU.b tap distances on a
     # lone PCell). In 1.0.0 SG13CMOS5L was exercised only for DRC.
     "ihp-sg13": {
         "1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
+        "1.0.1": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
         # SG13G2 on both tested commits. SG13CMOS5L on e73adb40: standard-cell GDS vs CDL,
         # Magic DRC of the standard cell and M1.a, KLayout DRC/LVS of a custom LV inverter and three DC corners.
         "1.1.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (True, True)},
@@ -52,14 +56,3 @@ def flags(family: str, version: str, name: str) -> tuple[bool, bool]:
         return False, False
     newest = versions[sorted(versions, key=_key)[-1]]
     return False, newest.get(name, (False, False))[1]
-
-
-def exercised(variant: str, commit: str | None) -> bool:
-    """The IHP family also lists a commit tested only on SG13G2."""
-    return variant != "ihp-sg13cmos5l" or commit == "e73adb4045731ddec21634146d536380057f6a26"
-
-
-def revision_warning(variant: str, commit: str | None) -> str | None:
-    if not exercised(variant, commit):
-        return "SG13CMOS5L has only been tested on IHP-Open-PDK e73adb40"
-    return None

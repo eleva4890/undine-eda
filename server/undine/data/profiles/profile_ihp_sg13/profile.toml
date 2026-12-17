@@ -200,6 +200,7 @@ tops = ["topmetal1"]
 [[pdk]]
 commit = "e73adb4045731ddec21634146d536380057f6a26"
 tested = true
+verified_variants = ["ihp-sg13g2", "ihp-sg13cmos5l"]
 license = "Apache-2.0"
 
 # IHP-Open-PDK 89d42ee6: exercised on ihp-sg13g2 (KLayout DRC of sg13g2_inv_1, clean, and LVS against its CDL,
@@ -207,4 +208,5 @@ license = "Apache-2.0"
 [[pdk]]
 commit = "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"
 tested = true
+verified_variants = ["ihp-sg13g2"]
 license = "Apache-2.0"
