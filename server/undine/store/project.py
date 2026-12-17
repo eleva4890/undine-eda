@@ -259,18 +259,25 @@ class PdkMove(tuple):
 
 
 def pick_pdk(pdks: dict[str, Pdk], spec: str, pinned: str | None = None) -> Pdk | None:
-    """A PDK by id ("sky130A@8afc8346a57f") or by name ("sky130A"); for a name, the version undine.lock pins comes
-    first (`pinned`, a full commit: the pin does not move when another version becomes preferred), then a version
-    whose PCells Undine runs, of those a version Undine is tested with (the built-in profile's [[pdk]] tested =
-    true), then the order of discovery."""
+    """Honor an exact id or a matching pin. For a bare name prefer usable PCells, then tested
+    commits in profile order, then discovery order."""
     from undine.pdks import profiledata
-    # a copy: the server's rescan adds and removes PDKs while requests read the dict
-    match = [x for x in list(pdks.values()) if x.id == spec or x.name == spec]
-    pin = (pinned or "").lower()
-    match.sort(key=lambda x: (x.id != spec, not (pin and x.version and pin.startswith(str(x.version).lower())),
-                              pcell.macros_dir(x) is None,
-                              not x.version or x.version not in profiledata.tested_commits(x.family)))
-    return match[0] if match else None
+    # A plain installation has the variant name as its exact id. A revision pin still wins for a bare name.
+    if "@" in spec:
+        return pdks.get(spec)
+    if not pinned and (plain := pdks.get(spec)) is not None:
+        return plain
+    # Take a snapshot: a rescan can change the dictionary while requests read it.
+    candidates = [p for p in list(pdks.values()) if p.name == spec]
+    if pinned:
+        return pin.find_install(candidates, spec, pinned)
+
+    def priority(pdk: Pdk):
+        tested = profiledata.tested_commits(pdk.family)
+        rank = tested.index(pdk.version) if pdk.version in tested else len(tested)
+        return pcell.macros_dir(pdk) is None, rank
+
+    return min(candidates, key=priority, default=None)
 
 
 class Project:
@@ -367,17 +374,31 @@ class Project:
 
     @property
     def pdk(self) -> Pdk | None:
+        return self.resolve_pdk(self.pdks)
+
+    def _pdk_pin(self) -> dict:
+        """Only a bare requirement can inherit a matching lock. Explicit ids win."""
         pid = self.meta.get("pdk")
-        if not pid:
-            return None
-        if "@" not in pid:                   # a bare name ("sky130A"): the version the lock pins, when it pins one
-            try:
-                pin = deps.lock_pdk(deps.read_lock(self.path) or {}) or {}
-            except deps.DepError:
-                pin = {}
-            if pin.get("variant") == pid and pin.get("commit"):
-                return pick_pdk(self.pdks, pid, pin["commit"])
-        return pick_pdk(self.pdks, pid)      # an exact id, or a bare name
+        if not pid or "@" in pid:
+            return {}
+        try:
+            pin = deps.lock_pdk(deps.read_lock(self.path) or {}) or {}
+        except deps.DepError:
+            return {}
+        if pin.get("variant"):
+            return pin if pin["variant"] == pid else {}
+        locked = pin.get("id")
+        return pin if isinstance(locked, str) and (locked == pid or locked.startswith(pid + "@")) else {}
+
+    def resolve_pdk(self, pdks: dict[str, Pdk]) -> Pdk | None:
+        """Use the same install on open and rescan. A missing pin never selects a substitute."""
+        locked = self._pdk_pin()
+        if locked.get("variant"):
+            return pin.find_install(list(pdks.values()), locked["variant"], locked.get("commit"))
+        if locked.get("id"):
+            return pdks.get(locked["id"])
+        spec = self.meta.get("pdk")
+        return pick_pdk(pdks, spec) if spec else None
 
     def _refuse_incompatible(self, lock: dict | None, new: Pdk) -> None:
         """IncompatiblePdk when a package the lock pins does not accept `new` (compat.locked_incompatible, the
@@ -611,7 +632,7 @@ class Project:
         return {
             "name": self.name,
             "pdk": pdk.public() if pdk else None,
-            "pdk_requested": self.meta.get("pdk"),
+            "pdk_requested": (None if pdk else self._pdk_pin().get("id")) or self.meta.get("pdk"),
             "pdk_unsupported": pcell.unavailable_reason(pdk) if pcell.legacy(pdk) else None,
             "pdk_upgrade": (lambda u: u.id if u and pcell.macros_dir(u) and u.id != pdk.id else None)(
                 pick_pdk(self.pdks, pdk.name)) if pcell.legacy(pdk) else None,

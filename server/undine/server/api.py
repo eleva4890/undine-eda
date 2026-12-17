@@ -175,7 +175,8 @@ def _libs(libraries: list[str] | None) -> str:
 def _scanned(p: Pdk) -> tuple:
     """What a scan finds of a PDK: where it is and what it derived from its files then. A scan that ran while ciel was
     still extracting saw no layer properties or xschem directory yet; the next scan differs, so the object is replaced."""
-    return (_real(p.root), p.family, p.version, p.source, p.lyp, p.xschem_dir, p.klayout_tech)
+    return (_real(p.root), p.family, p.version, p.source, p.lyp, p.xschem_dir, p.klayout_tech,
+            p.extra.get("shadowed_commits"))
 
 
 def _real(p: Path) -> Path:
@@ -1476,8 +1477,7 @@ class Server:
                 prj = self.project(name)
             except Exception:                      # not a project (.changesets/), gone, or unreadable: nothing to move
                 continue
-            spec = prj.meta.get("pdk")
-            if spec and pick_pdk(old, spec) is not pick_pdk(new, spec):
+            if prj.resolve_pdk(old) is not prj.resolve_pdk(new):
                 out[name] = prj.path
         return out
 

@@ -22,11 +22,14 @@ TESTED: dict[str, dict[str, dict[str, tuple[bool, bool]]]] = {
     # before KLayout's; drc(full) exercised on gf180mcuA / D: a wire too narrow (M1.1) in a cell and in the top cell,
     # clean on gf180mcu_fd_sc_mcu7t5v0__inv_1 and the nfet / pfet PCells
     "gf180mcu": {"1.0.0": {"gf180mcu": (True, True)}},
-    # ihp-sg13g2 (89d42ee6): KLayout DRC of sg13g2_inv_1 (clean) and LVS against its CDL (matches), ngspice 47 with
+    # ihp-sg13g2 (e73adb40 and 89d42ee6): sg13g2_inv_1 passes KLayout DRC and LVS against its CDL, ngspice 47 with
     # the OSDI models at mos_tt / mos_ss / mos_ff; drc(full): M1.a in a cell and in the top cell, clean on sg13g2_inv_1,
     # with rules the KLayout deck's default run leaves out (M1.d, Gat.e minimum areas, LU.a / LU.b tap distances on a
     # lone PCell). SG13CMOS5L: its DRC deck runs, Magic DRC as SG13G2 (M1.a, in a test); not exercised otherwise
-    "ihp-sg13": {"1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)}},
+    "ihp-sg13": {
+        "1.0.0": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
+        "1.0.1": {"ihp-sg13g2": (True, True), "ihp-sg13cmos5l": (False, True)},
+    },
 }
 
 

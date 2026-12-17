@@ -191,7 +191,12 @@ def discover(pdk_roots: list[Path]) -> dict[str, Pdk]:
     """Finds PDKs in PDK_ROOT style directories, by id; the first install of an id wins."""
     found: dict[str, Pdk] = {}
     for pdk in _walk(pdk_roots):
-        found.setdefault(pdk.id, pdk)
+        first = found.setdefault(pdk.id, pdk)
+        # A second commit can share the 12-digit id. Keep the first root, but do not make a short pin look unique.
+        if pdk.commit and first.commit != pdk.commit:
+            hidden = first.extra.get("shadowed_commits", ())
+            if pdk.commit not in hidden:
+                first.extra["shadowed_commits"] = (*hidden, pdk.commit)
     return found
 
 

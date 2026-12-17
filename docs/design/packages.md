@@ -705,7 +705,7 @@ so results that used a changed field become outdated, and the others do not.
 *Implemented (phase 6, pdks/profiledata.py, pdks/formulas.py, pdks/tested.py):* one package per ciel family, not per
 process (decided): `profile_ihp_sg13`'s `profile.toml` has a `[[profile]]` for SG13G2 and one for SG13CMOS5L, each
 naming the PDK variants it describes. Undine's built-in copies are in undine-eda at
-`server/undine/data/profiles/<package>/`: an `undine-package.toml` (the package's name and version, 1.0.0 now, and
+`server/undine/data/profiles/<package>/`: an `undine-package.toml` (the package's name and version, and
 `[files] include = ["profile.toml"]`) and the `profile.toml`, so that an index line's `subdir` can point at them and the
 built-in fallback is the published package byte for byte. A key is the `Profile` field of its name (`name` is
 `Profile.family`) and is converted by the field's annotation: a list becomes a tuple, a table a dataclass, an integer
@@ -722,7 +722,7 @@ with its arguments beside it (`thin`, `top`, `plate`; `ihp_stack@1` takes `thin`
 version of the generator. `verified` (Undine's tests ran the profile) and `magic_drc` come from Undine's table
 (`pdks/tested.py`) by family, profile version and profile name; a version it does not list is not verified and takes
 `magic_drc` from the newest version listed (decided). The built-in `[[pdk]]` entries are the tested commits (sky130
-`8afc8346a57f`, gf180mcu `792ef67037d7`, ihp-sg13 `89d42ee6d2fd`) with their licence; `compat` and `tree` are read and
+`8afc8346a57f`, gf180mcu `792ef67037d7`, ihp-sg13 `e73adb404573` and `89d42ee6d2fd`) with their licence; `compat` and `tree` are read and
 checked, and no built-in profile has them yet. The TOML files were written from the Python profiles, and
 `test_profile_data.py` compares the loaded profiles field by field, types included, with golden data saved from the
 Python before it was removed (`server/tests/data/profiles_golden.json`, rewritten by `profile_golden.py` after a

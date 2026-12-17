@@ -168,6 +168,28 @@ def test_a_bare_pdk_name_picks_the_supported_version():
         pcell.macros_dir = runs
 
 
+def test_ihp_prefers_profile_order_and_keeps_the_pin(tmp_path, monkeypatch):
+    from undine.pdks import pcell
+    from undine.pdks import profiledata
+    from undine.pdks.pdk import Pdk
+    from undine.store.project import pick_pdk
+
+    name = "ihp-sg13g2"
+    new, old = (Pdk(name, "ihp-sg13", commit, tmp_path / commit)
+                for commit in profiledata.tested_commits("ihp-sg13")[:2])
+    for order in ((old, new), (new, old)):
+        pdks = {p.id: p for p in order}
+        assert pick_pdk(pdks, name) is new
+        assert pick_pdk(pdks, old.id) is old
+        assert pick_pdk(pdks, name, pinned=old.commit) is old
+        assert pick_pdk(pdks, new.id, pinned=old.commit) is new
+    assert pick_pdk({old.id: old}, name) is old
+    assert pick_pdk({new.id: new}, name, pinned=old.commit) is None
+    monkeypatch.setattr(pcell, "macros_dir", lambda p: tmp_path if p is old else None)
+    assert pick_pdk(pdks, name) is old
+    assert pick_pdk(pdks, name, pinned=new.commit[:12]) is new
+
+
 def test_family_of_follows_ciel_and_fixes_a_plain_ihp_root():
     from undine.pdks.pdk import FAMILY_OF_VARIANT, family_of
     assert family_of("sky130A") == family_of("sky130B") == "sky130"

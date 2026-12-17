@@ -14,8 +14,8 @@ supports, how to install them, how a project records its PDK, and how to move a 
 |---|---|---|---|
 | SkyWater SKY130 | `sky130A`, `sky130B` | open_pdks `8afc8346a57fe1ab7934ba5a6056ea8b43078e71` (2025); installed by `./setup.sh` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at the corners `tt`, `ss`, `ff`, `sf`, `fs`, the PDK's PCells, the Tiny Tapeout and Caravel [tapeout](tapeout.md) targets |
 | GlobalFoundries GF180MCU | `gf180mcuA` (3 metals), `gf180mcuB` (4), `gf180mcuC`, `gf180mcuD` (5) | open_pdks `792ef67037d74c8c51811eab3ce23cf793491296`, the version wafer.space pins | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `typical`, `ss`, `ff`, `sf`, `fs`, 29 PCells (nfet, pfet, resistors, MIM and MOS capacitors, diodes, BJTs, vias), the wafer.space [tapeout](tapeout.md) target |
-| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` once its [Verilog-A models are compiled](#ihp-sg13g2-verilog-a-models), 38 PCells (nmos, pmos, resistors, MIM capacitor, ...) |
-| IHP SG13CMOS5L | `ihp-sg13cmos5l` | not tested (installed by ciel with the `ihp-sg13` family) | Unverified. KLayout DRC and Magic DRC. Magic + Netgen LVS and ngspice (`mos_*` corners, once the models are compiled) are set up as for SG13G2 but have not been run. No KLayout LVS (Undine sets none up for it yet), no PCells, and the PDK ships no standard-cell library |
+| IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `e73adb40` (default), `89d42ee6` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` once its [Verilog-A models are compiled](#ihp-sg13g2-verilog-a-models), 38 PCells (nmos, pmos, resistors, MIM capacitor, ...) |
+| IHP SG13CMOS5L | `ihp-sg13cmos5l` | not tested (installed by ciel with the `ihp-sg13` family) | Unverified. KLayout DRC and Magic DRC. Magic + Netgen LVS and ngspice (`mos_*` corners, once the models are compiled) are set up as for SG13G2 but have not been run. No KLayout LVS (Undine sets none up for it yet), no PCells, and no standard-cell library configured in Undine |
 
 The PCell panel of the [layout editor](layout.md) places each PDK's own PCells, and
 [schematic-driven layout](layout.md#schematic-driven-layout) generates MOSFETs, resistors and MIM capacitors from a
@@ -80,7 +80,7 @@ built-in profile when none is given):
 
     ```sh
     pixi run ciel enable --pdk-family gf180mcu 792ef67037d74c8c51811eab3ce23cf793491296
-    pixi run ciel enable --pdk-family ihp-sg13 89d42ee6d2fd9b50b86a1aada6fee6673c3e6008
+    pixi run ciel enable --pdk-family ihp-sg13 e73adb4045731ddec21634146d536380057f6a26
     ```
 
 The `ihp-sg13` family installs both SG13G2 and SG13CMOS5L. Then:
@@ -163,9 +163,10 @@ A new project is pinned to one exact PDK version:
     ```
 
 <a id="bare-pdk-name"></a>
-You can give a full id or a bare name. A bare name such as `sky130A` picks a version: a version whose PCells Undine
-runs before one whose PCells it does not, the tested version before the others, then the first found. The project
-records the exact id it picked.
+You can specify an exact id or a name such as `sky130A`. A plain installation without a revision uses its name as its
+exact id. If it is present, Undine keeps it even after a Ciel installation appears. Otherwise, for a name without
+a pin, Undine prefers installations whose PCells it can run. Among equally usable installations, it prefers tested commits in profile order, then discovery order.
+For SG13G2, `e73adb40` comes before `89d42ee6`. The new project records the selected id.
 
 `project.json` names the PDK by its id:
 
@@ -179,9 +180,14 @@ records the exact id it picked.
 
 The project's [`undine.lock`](libraries.md#undinelock) records the same id, next to the tool versions, so that a
 checkout on another machine can tell when it has another PDK version. A lock of format 2 pins more: the PDK's files
-([Pinning the PDK by its files](#pinning-the-pdk-by-its-files)). A project made by hand with a bare name in
-`project.json` (`"pdk": "sky130A"`) still opens, but the version is [picked from the name](#bare-pdk-name) each time
-it opens; pin the id instead, so that every machine uses the same version.
+([Pinning the PDK by its files](#pinning-the-pdk-by-its-files)). If `project.json` gives only a name such as
+`"pdk": "sky130A"`, Undine honors the matching revision in either lock format. If that revision is missing, the
+project opens without a PDK. A short commit in a format 2 lock must identify a single installed revision.
+Install the indicated revision and rescan, or change the PDK explicitly. Opening and rescanning leave the lock
+unchanged. Without a matching
+pin, Undine [selects a version by name](#bare-pdk-name). When opening the project, an explicit versioned id in
+`project.json` takes precedence. If it disagrees with the lock, `pdk verify` and `pdk fetch` still target the
+lock. Use `set-pdk` to update both. If two revisions share an id, check the PDK root order and rescan.
 
 The PDK badge at the top of the window shows the project's PDK:
 

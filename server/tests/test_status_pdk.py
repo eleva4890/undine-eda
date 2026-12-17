@@ -183,3 +183,56 @@ def test_a_pdk_file_that_vanishes_while_status_walks_it_is_an_error_state_not_a_
     assert st["pdk"]["state"] == "error" and not st["ok"], st
     assert any("changed or could not be read while they were checked" in i and "check again" in i
                for i in st["issues"]), st["issues"]
+
+
+def test_short_pin_uses_the_same_install_for_open_status_verify_and_fetch(tmp_path):
+    prj = _pinned(tmp_path, SKY, SKY2)
+    _meta(prj, pdk="sky130A")
+    lock = deps.read_lock(prj.path)
+    lock["pdk"]["commit"] = SKY[:12]
+    deps.write_lock(prj.path, lock)
+    before = (prj.path / "undine.lock").read_bytes()
+    assert prj.pdk.commit == SKY
+    assert deps.status(prj)["pdk"]["state"] == "unverified"
+    assert pdkops.verify(prj)["state"] == "unverified"
+    assert pdkops.fetch_plan(prj, [tmp_path / "pdks"])["commit"] == SKY
+    assert (prj.path / "undine.lock").read_bytes() == before
+
+
+@pytest.mark.parametrize("length", [8, 12])
+def test_ambiguous_pin_does_not_fall_back_to_the_preferred_install(tmp_path, length):
+    prj = _pinned(tmp_path, SKY)
+    _tree(tmp_path / "pdks", SKY[:length] + SKY2[length:])
+    prj.pdks = discover([tmp_path / "pdks"])
+    _meta(prj, pdk="sky130A")
+    lock = deps.read_lock(prj.path)
+    lock["pdk"]["commit"] = SKY[:length]
+    deps.write_lock(prj.path, lock)
+    assert prj.pdk is None
+    assert not deps.status(prj)["pdk"]["ok"]
+    assert pdkops.verify(prj)["state"] == "missing"
+    with pytest.raises(pin.PinError, match="several installed commits"):
+        pdkops.fetch_plan(prj, [tmp_path / "pdks"])
+
+
+def test_hidden_full_commit_explains_the_id_collision(tmp_path):
+    prj = _pinned(tmp_path, SKY)
+    _meta(prj, pdk="sky130A")
+    _tree(tmp_path / "pdks", SKY[:12] + "0" * 28)
+    prj.pdks = discover([tmp_path / "pdks"])
+    assert prj.pdk is None
+    result = pdkops.verify(prj)
+    assert result["state"] == "missing"
+    with pytest.raises(pin.PinError, match="hidden"):
+        pdkops.fetch_plan(prj, [tmp_path / "pdks"])
+    for message in (result["warnings"][0], deps.status(prj)["issues"][0]):
+        assert "hidden" in message and SKY in message and "pdk fetch" not in message
+
+
+def test_fetch_rejects_a_non_string_commit(tmp_path):
+    prj = _pinned(tmp_path, SKY)
+    lock = deps.read_lock(prj.path)
+    lock["pdk"]["commit"] = 12345678
+    deps.write_lock(prj.path, lock)
+    with pytest.raises(pin.PinError, match="commit"):
+        pdkops.fetch_plan(prj, [tmp_path / "pdks"])

@@ -299,7 +299,8 @@ def resolve_commit(prefix: str, variant: str, installs: list[Pdk], allow_network
         raise PinError(f"{prefix!r} is not a PDK commit or a prefix of one (7 to 40 hex characters)")
     if _FULL.fullmatch(prefix):
         return prefix
-    here = sorted({p.commit for p in installs if p.variant == variant and p.commit and p.commit.startswith(prefix)})
+    here = sorted({c for p in installs if p.variant == variant
+                   for c in (p.commit, *p.extra.get("shadowed_commits", ())) if c and c.startswith(prefix)})
     if len(here) == 1:
         return here[0]
     if len(here) > 1:
@@ -316,6 +317,18 @@ def resolve_commit(prefix: str, variant: str, installs: list[Pdk], allow_network
     if not there or not _FULL.fullmatch(there[0]):
         raise PinError(f"ciel's source has no {family} commit starting with {prefix}: check the PDK id")
     return there[0]
+
+
+def find_install(pdks: list[Pdk], variant: str, commit: str | None) -> Pdk | None:
+    """Resolve a lock locally. An absent or ambiguous revision never selects a substitute."""
+    if commit:
+        if not isinstance(commit, str):
+            return None
+        try:
+            commit = resolve_commit(commit, variant, pdks, allow_network=False)
+        except PinError:
+            return None
+    return next((p for p in pdks if p.variant == variant and p.commit == (commit or None)), None)
 
 
 def fetch_root(roots: list[Path]) -> Path:
