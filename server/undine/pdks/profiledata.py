@@ -587,13 +587,13 @@ def tested_commits(family: str | None, variant: str | None = None) -> tuple[str,
 
 
 def revision_warning(variant: str, commit: str | None) -> str | None:
-    """Only restrict profiles that opt into per-revision verification."""
+    """Warn only for variants excluded from at least one tested revision."""
     from undine.pdks.pdk import family_of
     profiles = builtin_for(family_of(variant))
-    if not profiles or not any(e.verified_variants is not None for e in profiles.pdk):
+    if not profiles:
         return None
     revisions = profiles.tested_commits(variant)
-    if commit in revisions:
+    if revisions == profiles.tested_commits() or commit in revisions:
         return None
     if not revisions:
         return f"No tested revision for {variant}"

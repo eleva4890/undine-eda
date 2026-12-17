@@ -337,3 +337,29 @@ def test_serve_gives_the_server_the_pdk_roots_it_scanned(tmp_path, monkeypatch):
     with pytest.raises(Stop):
         _cli(tmp_path / "projects", tmp_path / "pdks", "serve", "--port", "0")
     assert seen["pdk_roots"] == [tmp_path / "pdks"]
+
+
+@pytest.mark.parametrize("variant,revision,warn", [
+    ("ihp-sg13g2", "", False),
+    ("ihp-sg13g2", "a" * 40, False),
+    ("ihp-sg13cmos5l", "", True),
+    ("ihp-sg13cmos5l", "a" * 40, True),
+    ("ihp-sg13cmos5l", "old", True),
+    ("ihp-sg13cmos5l", "new", False),
+], ids=["g2-plain", "g2-other", "c5-plain", "c5-other", "c5-old", "c5-new"])
+def test_revision_warning_in_profile_and_new(tmp_path, variant, revision, warn):
+    from undine.pdks import pdk, profiledata
+    new, old = profiledata.tested_commits("ihp-sg13")
+    revision = {"old": old, "new": new}.get(revision, revision)
+    base = tmp_path / "pdks"
+    root = base / "ciel/ihp-sg13/versions" / revision if revision else base
+    (root / variant / "libs.tech").mkdir(parents=True)
+    installed, = pdk.discover([base]).values()
+    warning = profiledata.revision_warning(variant, installed.commit)
+    assert warning == (f"{variant} tested revisions: {new[:8]}" if warn else None)
+    profile = installed.public()["profile"]
+    assert profile["verified"] is (not warn)
+    assert any("tested revisions" in limit for limit in profile["limits"]) is warn
+    code, output = _cli(tmp_path / "projects", base, "new", "p", "--pdk", installed.id)
+    assert code == 0, output
+    assert ("tested revisions" in output) is warn
