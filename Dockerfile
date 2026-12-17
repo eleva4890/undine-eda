@@ -1,6 +1,6 @@
 # Undine in one image: the server with its Rust core, the built UI, ngspice 47 (with OSDI), the KLayout application,
-# Magic, Netgen, Xschem, Verilator, the sky130 PCell environment, the sky130A PDK and two projects: the sample `demo` and
-# the SKY130 IP of kadomoto-lab/sky130_ip (`sky130_ip`).
+# Magic, Netgen, Xschem, Verilator, the sky130 PCell environment, the sky130A PDK and three projects: the sample `demo`,
+# the SKY130 IP of kadomoto-lab/sky130_ip (`sky130_ip`) and the SoC examples of kadomoto-lab/sky130_soc (`sky130_soc`).
 #
 #   docker build -t undine-eda .
 #   docker run -p 127.0.0.1:8700:8700 undine-eda          # then open http://localhost:8700
@@ -16,6 +16,10 @@ ARG SKY130_COMMIT=8afc8346a57fe1ab7934ba5a6056ea8b43078e71
 # or tag cannot change the image
 ARG SKY130_IP_REPO=https://github.com/kadomoto-lab/sky130_ip.git
 ARG SKY130_IP_COMMIT=92acb45122dbd1a8b05b0b77963302e9c42244a6
+# the commit of kadomoto-lab/sky130_soc the image's project `sky130_soc` is cloned at (on its master), checked
+# out the same way
+ARG SKY130_SOC_REPO=https://github.com/kadomoto-lab/sky130_soc.git
+ARG SKY130_SOC_COMMIT=f879d4ec0444057eed91a0487aff0dbfaa26edd2
 
 # ---------------------------------------------------------------------------------------------------------------- pdk
 FROM python:3.12-slim AS pdk
@@ -28,13 +32,14 @@ RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/ciel-requireme
 # rate limit, pass a token without scopes as the optional secret github_token
 # (`--secret id=github_token,env=GH_TOKEN`); it is seen only by this step. Trimmed after download (one hash per libs.ref/<lib> in a project's pin, so dropping a whole
 # library keeps the others verifiable):
-#   sky130B                                     the variant with the ReRAM layer; Undine's projects use sky130A
-#   libs.ref/sky130_fd_io, sky130_sram_macros   pad ring and SRAM macros (~500 MB), for full-chip work outside Undine
+#   sky130B   the variant with the ReRAM layer; Undine's projects use sky130A
+# sky130A keeps all its libraries, also the pad ring and SRAM macros (sky130_fd_io, sky130_sram_macros, ~500 MB): a
+# project locked on a full ciel install (sky130_soc) lists them in its pin, and `lib status` reports any it lacks.
 RUN --mount=type=secret,id=github_token \
     export GITHUB_TOKEN="$(cat /run/secrets/github_token 2>/dev/null || true)"; \
     ciel enable --pdk-family sky130 "${SKY130_COMMIT}" \
  && v="$PDK_ROOT/ciel/sky130/versions/${SKY130_COMMIT}" \
- && rm -rf "$PDK_ROOT/sky130B" "$v/sky130B" "$v/sky130A/libs.ref/sky130_fd_io" "$v/sky130A/libs.ref/sky130_sram_macros" \
+ && rm -rf "$PDK_ROOT/sky130B" "$v/sky130B" \
  && find "$PDK_ROOT" -name '*.tar.*' -delete \
  && test -f "$v/sky130A/libs.tech/ngspice/sky130.lib.spice" && du -sh "$PDK_ROOT"
 
@@ -82,6 +87,8 @@ FROM ${UBUNTU}
 ARG SKY130_COMMIT
 ARG SKY130_IP_REPO
 ARG SKY130_IP_COMMIT
+ARG SKY130_SOC_REPO
+ARG SKY130_SOC_COMMIT
 ARG KLAYOUT_VERSION=0.30.12
 ARG KLAYOUT_SHA256=23480767fec91bc9a15e075a9bd6906ba85cd7fdda8b4040dde4ffc95c26a742
 # the KLayout application (DRC / LVS decks) from klayout.de, the version of the klayout module in pixi.lock; pmap
@@ -99,7 +106,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=pdk --chown=undine:undine /opt/pdk /opt/pdk
 COPY --from=build /opt/undine /opt/undine
 
-# what `pixi run` (pixi.toml [activation.env]) sets, so that `docker exec ... undine ...` works as well
+# what `pixi run` (pixi.toml [activation.env]) sets, so that `docker exec ... undine ...` works as well. UNDINE_URL is
+# the server of this image, which Undine's clients default to anyway; sky130_soc's kit (kit/env.py) defaults to 8710
 ENV CONDA_PREFIX=/opt/undine/.pixi/envs/default \
     PIXI_ENVIRONMENT_NAME=default \
     PATH=/opt/undine/.pixi/envs/default/bin:$PATH \
@@ -107,6 +115,7 @@ ENV CONDA_PREFIX=/opt/undine/.pixi/envs/default \
     UNDINE_TOOLS=/opt/undine/.pixi/envs/default \
     PDK_ROOT=/opt/pdk \
     UNDINE_ROOT=/home/undine/undine-projects \
+    UNDINE_URL=http://127.0.0.1:8700 \
     PYTHONUNBUFFERED=1
 
 USER undine
@@ -131,6 +140,30 @@ RUN git clone -q "${SKY130_IP_REPO}" "$UNDINE_ROOT/sky130_ip" \
  && test -n "$(git -C "$UNDINE_ROOT/sky130_ip" config --local --get merge.undine.driver)" \
  && test -z "$(git -C "$UNDINE_ROOT/sky130_ip" status --porcelain)" \
  && git -C "$UNDINE_ROOT/sky130_ip" gc -q --prune=now
+# the project `sky130_soc`: three tape-out-ready designs built from sky130_ip's packages (libraries soc_tt_sar, an 8-bit
+# SAR ADC, and soc_tt_pll, an integer-N PLL, as Tiny Tapeout analog tiles; soc_cf_mcu, an RV32I microcontroller in
+# Caravel's user area; soc_tt_bgr, a bandgap tile started blank with the kit) and the kit that derives a new SoC;
+# Apache-2.0. A git clone on master, set up like sky130_ip. It depends on the packages sky130_ana_ip and sky130_dig_ip
+# (undine.lock: sky130_ip 0.3.0), which `undine lib sync` installs into its .undine/ (git-ignored) here, so the image
+# needs no network for them; ~/.undine/store keeps their source for a later sync.
+# `lib status` then says "as locked" with no issue (checked).
+# Not trusted (`undine lib trust`): the 8 cells of sky130_ana_ip that `lib status` notes (a .control block, or .lib
+# paths outside the PDK) are the package's own testbenches, which no cell of sky130_soc instantiates, so its benches
+# simulate without trust. Trust is a person's decision and is written to project.json, which would leave the clone
+# modified; docs/getting-started/install.md says how to give it.
+RUN git clone -q "${SKY130_SOC_REPO}" "$UNDINE_ROOT/sky130_soc" \
+ && git -C "$UNDINE_ROOT/sky130_soc" checkout -q -B master "${SKY130_SOC_COMMIT}" \
+ && test "$(git -C "$UNDINE_ROOT/sky130_soc" rev-parse HEAD)" = "${SKY130_SOC_COMMIT}" \
+ && undine git-setup sky130_soc \
+ && test -n "$(git -C "$UNDINE_ROOT/sky130_soc" config --local --get merge.undine.driver)" \
+ && undine lib sync sky130_soc \
+ && undine lib status sky130_soc | tee /tmp/lib-status \
+ && grep -Eq '^  sky130_ana_ip +dependency ok ' /tmp/lib-status \
+ && grep -Eq '^  sky130_dig_ip +dependency ok ' /tmp/lib-status \
+ && grep -qx 'as locked' /tmp/lib-status && ! grep -q '^!' /tmp/lib-status \
+ && rm /tmp/lib-status \
+ && test -z "$(git -C "$UNDINE_ROOT/sky130_soc" status --porcelain)" \
+ && git -C "$UNDINE_ROOT/sky130_soc" gc -q --prune=now
 # the tutorials' `pixi run ...`: this image has no pixi, and its environment is always active (docker/pixi-shim.sh)
 COPY --chmod=755 docker/pixi-shim.sh /usr/local/bin/pixi
 

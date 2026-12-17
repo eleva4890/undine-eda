@@ -1,6 +1,7 @@
 // Undine in a GitHub Codespace (or any dev container host): the published image, whose server starts with the
-// container and serves the UI and its projects (`demo`, `sky130_ip`) on port 8700. The port stays private (the
-// default): only you, signed in to GitHub, can open it, which matters while Undine has no sign-in of its own.
+// container and serves the UI and its projects (`demo`, `sky130_ip`, `sky130_soc`) on port 8700. The port stays
+// private (the default): only you, signed in to GitHub, can open it, which matters while Undine has no sign-in of its
+// own.
 // The editor opens WELCOME.md (rendered): how to reach Undine from here, since the browser tab that openBrowser opens
 // can be blocked or missed, and the files the codespace shows are Undine's source, not something to work in.
 {

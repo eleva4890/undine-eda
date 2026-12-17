@@ -37,7 +37,7 @@ klayout.de、ngspice のソースは SourceForge、OpenVAF の配布サイト)�
 
 **コンテナイメージ。** `ghcr.io/kadomoto-lab/undine-eda`([Docker](getting-started/install.md#docker))はそのような配布にあたります。
 `klayout` モジュールを含む Undine、KLayout アプリケーション、pixi.lock どおりにビルドした上記のツール(ngspice はソースから)、SkyWater sky130A PDK
-(Apache-2.0)、プロジェクト `sky130_ip`([kadomoto-lab/sky130_ip](https://github.com/kadomoto-lab/sky130_ip) の clone。Apache-2.0)が入っています。それぞれが自身のライセンスに従い、Undine と `klayout` モジュールの結合は GPL-3.0-or-later のもとにあります
+(Apache-2.0)、プロジェクト `sky130_ip`([kadomoto-lab/sky130_ip](https://github.com/kadomoto-lab/sky130_ip) の clone。Apache-2.0)、プロジェクト `sky130_soc`([kadomoto-lab/sky130_soc](https://github.com/kadomoto-lab/sky130_soc) の clone。Apache-2.0。依存する sky130_ip のパッケージもインストール済み)が入っています。それぞれが自身のライセンスに従い、Undine と `klayout` モジュールの結合は GPL-3.0-or-later のもとにあります
 (イメージの `org.opencontainers.image.licenses` ラベルは `Apache-2.0 AND GPL-3.0-or-later` です)。対応するソースは、pixi.lock と `Dockerfile`
 が固定したバージョンのものです:
 
@@ -49,4 +49,6 @@ klayout.de、ngspice のソースは SourceForge、OpenVAF の配布サイト)�
   上流のソースとそのハッシュが書かれています)。PyPI のパッケージは PyPI の sdist。
 - ngspice: `scripts/ngspice.sh` が SourceForge からダウンロードするソースアーカイブ(イメージ内でビルドしています)。
 - `sky130_ip`: プロジェクトそのものがソースです(`Dockerfile` の `SKY130_IP_COMMIT` のコミットを git clone したもの)。
+- `sky130_soc`: プロジェクトそのものがソースです(`Dockerfile` の `SKY130_SOC_COMMIT` のコミットを git clone したもの)。インストール済みの
+  パッケージ `sky130_ana_ip` と `sky130_dig_ip`(`.undine/` の中)は、その `undine.lock` が固定したコミットの sky130_ip です。
 - ベースの Ubuntu 24.04 とそのパッケージ: Ubuntu のソースパッケージ(`apt-get source <package>`、[launchpad.net/ubuntu](https://launchpad.net/ubuntu))。
