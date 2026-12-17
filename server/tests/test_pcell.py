@@ -126,3 +126,106 @@ def test_a_worker_run_leaves_no_pycache_in_the_pcell_package(tmp_path):
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout.strip().splitlines()[-1]) == []
     assert not list(tmp_path.rglob("__pycache__"))
+
+
+def test_ihp_cell_identity_distinguishes_revisions_and_technologies(tmp_path):
+    from undine.pdks import profiledata
+    from undine.pdks.pdk import Pdk
+    from undine.layouts.sdl import Sdl
+    new, old = profiledata.tested_commits("ihp-sg13")[:2]
+    g2 = Pdk("ihp-sg13g2", "ihp-sg13", old, tmp_path)
+    updated = Pdk(g2.name, g2.family, new, tmp_path)
+    c5 = Pdk("ihp-sg13cmos5l", g2.family, new, tmp_path)
+    params = {"w": "1u", "l": "0.13u"}
+    dev = {"kind": "pcell", "pcell": "nmos", "params": params}
+    assert pcell.cell_name("nmos", params, g2) == pcell.cell_name("nmos", params)
+    plain = Pdk(g2.name, g2.family, "", tmp_path)
+    assert pcell.cell_name("nmos", params, plain) == pcell.cell_name("nmos", params)
+    collision = Pdk(g2.name, g2.family, old[:12] + "0" * 28, tmp_path)
+    assert collision.id == g2.id and collision.commit != old
+    for name, family in (("sky130A", "sky130"), ("gf180mcuD", "gf180mcu")):
+        other = Pdk(name, family, new, tmp_path)
+        assert pcell.cell_name("nfet", params, other) == pcell.cell_name("nfet", params)
+    assert not pcell._origin(g2) and not pcell._origin(plain)
+    assert pcell._origin(collision)["commit"] == collision.commit
+    layouts = [Sdl(p, None, tmp_path / "inv.sch", None) for p in (g2, updated, c5, collision)]
+    strapped = {**dev, "params": {**params, "ng": "2"}}
+    wrapper = layouts[0]._expected_cell(strapped)
+    assert wrapper.endswith("_par")
+    assert layouts[0]._state(strapped, [{"cell": wrapper}])[0] == "ok"
+    assert layouts[1]._state(strapped, [{"cell": wrapper}])[0] == "stale"
+    for i, source in enumerate(layouts):
+        pieces = [{"cell": source._expected_cell(dev)}]
+        for j, dest in enumerate(layouts):
+            assert dest._state(dev, pieces)[0] == ("ok" if i == j else "stale")
+
+
+@pytest.mark.parametrize("version", ["", "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"])
+def test_legacy_g2_journal_replays_with_the_original_cell_name(tmp_path, monkeypatch, version, capsys):
+    import klayout.db as kdb
+    from undine.layouts.layout import LayoutDB
+    from undine.layouts.connectivity import _pcell_fingers
+    from undine.pdks.pdk import Pdk
+    from undine.store.oplog import OpLog
+    from undine.store.project import Library
+
+    pdk = Pdk("ihp-sg13g2", "ihp-sg13", version, tmp_path)
+    name = "nmos_w1u_l0p13u_957775"   # recorded before PCell names included the revision
+    src = {"pcell": "nmos", "params": {"w": "1u", "l": "0.13u"}}
+
+    def generate(pdk, device, params):
+        ly = kdb.Layout()
+        cname = pcell.cell_name(device, params, pdk)
+        cell = ly.create_cell(cname)
+        cell.shapes(ly.layer(1, 0)).insert(kdb.Box(0, 0, 100, 100))
+        cell.add_meta_info(kdb.LayoutMetaInfo("undine.pdks.pcell", json.dumps(src), None, True))
+        path = tmp_path / "device.oas"
+        ly.write(str(path))
+        return path, cname, {}
+
+    monkeypatch.setattr(pcell, "generate", generate)
+    lib = Library("t", tmp_path / "lib")
+    lib.path.mkdir()
+    log = OpLog(tmp_path / "history" / "t.jsonl")
+    db = LayoutDB(lib, pdk, log)
+    db.new_cell("top")
+    db.save()
+    db.replay([{"k": "c", "do": "add", "cell": name, "src": src}], {"op": "edit", "args": {}})
+    assert _pcell_fingers(db.layout, db.cell(name)) == 1
+    db.place("top", name, 0, 0)
+    assert db.undo() == "top" and not db.instances("top")
+    assert db.redo() == "top" and db.instances("top")[0]["cell"] == name
+    reopened = LayoutDB(lib, pdk, OpLog(log.path))
+    assert reopened.instances("top")[0]["cell"] == name
+    assert not reopened.cell(name).is_empty()
+
+    # The same journal cannot reconstruct the old cell on a different revision.
+    from undine.pdks import profiledata
+    new = Pdk(pdk.name, pdk.family, profiledata.tested_commits(pdk.family)[0], tmp_path)
+    other = LayoutDB(lib, new, OpLog(log.path))
+    err = capsys.readouterr().err
+    assert "cannot replay layout operation" in err and f"not {name}" in err
+    assert other.layout.cell(name) is None and not other.instances("top")
+
+
+def test_ihp_pcell_origin_survives_save_and_reuse(tmp_path, monkeypatch):
+    from installed_pdks import installed_pdks
+    from undine.layouts.layout import LayoutDB
+    from undine.layouts.sdl import pcell_variant
+    from undine.store.project import Library
+
+    pdk = next((p for p in installed_pdks().values() if p.name == "ihp-sg13g2"), None)
+    if not pcell.available(pdk):
+        pytest.skip("SG13G2 or its PCell environment is not installed")
+    lib = Library("t", tmp_path / "lib")
+    lib.path.mkdir()
+    params = {"w": "2u", "l": "0.13u", "ng": "2"}
+    name = pcell_variant(pdk, LayoutDB(lib, pdk), "nmos", params)
+    db = LayoutDB(lib, pdk)
+    meta = next(m.value for m in db.cell(name).each_meta_info() if m.name == "undine.pdks.pcell")
+    expected = {"pcell": "nmos", "params": params}
+    if pdk.commit not in (None, "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"):
+        expected.update(pdk=pdk.id, technology="sg13g2", commit=pdk.commit)
+    assert json.loads(meta) == expected
+    monkeypatch.setattr(pcell, "generate", lambda *args: pytest.fail("regenerated an existing PCell"))
+    assert pcell_variant(pdk, db, "nmos", params) == name

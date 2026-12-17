@@ -13,6 +13,9 @@ A profile version this table does not list (newer than this Undine, from an inde
 """
 from __future__ import annotations
 
+# SG13G2 cells from this release predate revision-aware names and metadata.
+LEGACY_G2_COMMIT = "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"
+
 TESTED: dict[str, dict[str, dict[str, tuple[bool, bool]]]] = {
     # sky130A_mr.drc has none of Magic's MV diff / tap rules (diff/tap.14-17) and checks the MIM spacings (capm.11,
     # met3.3c) otherwise: a PCell's 0.45 um butted tap on a 5 V device is clean in KLayout and diff/tap.16 in Magic

@@ -1,5 +1,5 @@
 """PCell worker. Runs inside a Python environment that can import the PDK's PCell code (see pcell.py: gdsfactory 8 for
-sky130, gdsfactory 7.9 for GF180MCU, IHP's PyCell API for SG13G2). Not imported by the server.
+sky130, gdsfactory 7.9 for GF180MCU, IHP's PyCell API for SG13). Not imported by the server.
 
     python pcell_worker.py SPEC_JSON list
     python pcell_worker.py SPEC_JSON gen PCELL PARAMS_JSON OUT.oas CELLNAME
@@ -111,7 +111,8 @@ def main() -> None:
         if b.empty():
             lines = [x for x in said.getvalue().splitlines() if x.strip()]
             sys.exit(f"PCell {name} produced no geometry for {params}" + (f": {lines[-1].strip()}" if lines else ""))
-        flat.add_meta_info(pya.LayoutMetaInfo("undine.pdks.pcell", json.dumps({"pcell": name, "params": params}), None, True))
+        meta = {"pcell": name, "params": params, **spec.get("origin", {})}
+        flat.add_meta_info(pya.LayoutMetaInfo("undine.pdks.pcell", json.dumps(meta), None, True))
         target.write(dest)
         print(json.dumps({"cell": cellname, "bbox": [b.left, b.bottom, b.right, b.top], "dbu": ly.dbu}))
 

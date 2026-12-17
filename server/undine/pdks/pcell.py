@@ -10,7 +10,7 @@ Each PDK profile names its KLayout PCell library (pdkprofile.PcellLib) and the p
   cells, gdsfactory 6, open_pdks before 2025) is no longer run: such a PDK reports its PCells as unavailable, with the
   version to move the project to (`python -m undine set-pdk`).
 - GF180MCU: `cells` in libs.tech/klayout/tech/pymacros, library "gf180mcu", gdsfactory 7.9 (environment `pcell-gf180`).
-- IHP SG13G2: `sg13g2_pycell_lib` on IHP's PyCell API, library "SG13_dev" of the technology sg13g2 (environment `pcell`).
+- IHP SG13G2 and SG13CMOS5L: separate PyCell modules, each registering "SG13_dev" for its technology (environment `pcell`).
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 from undine.pdks.pdk import Pdk
+from undine.pdks.tested import LEGACY_G2_COMMIT
 
 WORKER = Path(__file__).with_name("pcell_worker.py")
 GEN_VERSION = 3  # bump when the generated geometry changes (cell names embed it); 3: open_pdks 2025 PCell code
@@ -134,8 +135,23 @@ def gen_version(pcell: str, params: dict) -> int:
     return GEN_VERSION
 
 
-def cell_name(pcell: str, params: dict) -> str:
-    h = hashlib.sha1(json.dumps([gen_version(pcell, params), params], sort_keys=True).encode()).hexdigest()[:6]
+def _origin(pdk: Pdk | None) -> dict:
+    """IHP variants share PCell names and a KLayout library name, but not the technology."""
+    if not pdk or getattr(pdk, "family", None) != "ihp-sg13":
+        return {}
+    # Persisted metadata contributes to the content hash used by checkpoint restore.
+    # Preserve both the name and the original metadata for legacy SG13G2 cells.
+    if pdk.name == "ihp-sg13g2" and pdk.commit in (None, LEGACY_G2_COMMIT):
+        return {}
+    lib = _profile(pdk).pcell_lib
+    return {"pdk": pdk.id, "technology": lib.technology if lib else None, "commit": pdk.commit}
+
+
+def cell_name(pcell: str, params: dict, pdk: Pdk | None = None) -> str:
+    key = [gen_version(pcell, params), params]
+    if origin := _origin(pdk):
+        key.append(origin)
+    h = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
     base = str(params.get("type") or pcell)
     keys = [k for k in ("w", "l", "nf", "len", "w_gate", "l_gate", "ng") if k in params]
     return "_".join([base] + [f"{k}{_slug(params[k])}" for k in keys] + [h])
@@ -148,9 +164,12 @@ def generate(pdk: Pdk, pcell: str, params: dict) -> tuple[Path, str, dict]:
         raise RuntimeError(why)
     if pcell not in {p["name"] for p in catalog(pdk)}:
         raise KeyError(f"no PCell {pcell}")
-    name = cell_name(pcell, params)
+    name = cell_name(pcell, params, pdk)
     tmp = Path(tempfile.mkdtemp(prefix="undine-pcell-")) / f"{name}.oas"
-    out = _run(spec(pdk), ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()
+    sp = spec(pdk)
+    if origin := _origin(pdk):
+        sp = {**sp, "origin": origin}
+    out = _run(sp, ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()
     info = json.loads(out[-1])
     if info["bbox"][0] > info["bbox"][2]:
         raise RuntimeError(f"PCell {pcell} produced no geometry for {params}")
