@@ -240,7 +240,7 @@ def _analog_pins(layout: kdb.Layout, cell: kdb.Cell, params: dict) -> int:
     if not v:
         return tt_detect_analog(layout, cell)
     if not v.isdigit() or not 0 <= int(v) <= 6:
-        raise ValueError(f"'Analog pins used' must be a number from 0 to 6 (or blank), got {v!r}. "
+        raise ValueError(f"'Analog pins used' must be a number from 1 to 6 (or blank), got {v!r}. "
                          "Put the per-pin descriptions in the 'ua[] descriptions' field instead.")
     return int(v)
 
@@ -451,6 +451,9 @@ def tt_checks(layout: kdb.Layout, cell: kdb.Cell, pdk: Pdk, params: dict) -> lis
     # --- analog pins: connected to metal if and only if used (and described in info.yaml)
     via3 = _region(layout, cell, VIA3)
     bad = []
+    if analog_pins == 0:                         # the precheck takes analog_pins 0 as a digital project
+        bad.append("analog_pins is 0: the analog template needs at least one used ua pin (wire ua[0] and set "
+                   "analog_pins to 1 or more)")
     for i, r in enumerate(tt_analog_pin_rects()):
         rect = [v / dbu for v in r]
         pad = _rect_region(rect)

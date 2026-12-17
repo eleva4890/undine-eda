@@ -399,7 +399,7 @@ def tt_tie_row(c, a: dict):
         shapes += tt.row_power(r, stripes, span[0], span[1], y)
         plan_out["tied"] = sorted(los, key=tpl.x)
         out = {"tied": plan_out["tied"], "row_um": _um_box(rowbox, ly.dbu), "cells": len(places)}
-        return {"shapes": shapes, "texts": texts, "places": places, "stdcells": (tt.TIE, tt.TAP, tt.FILL1, tt.FILL2),
+        return {"shapes": shapes, "texts": texts, "places": places, "stdcells": sorted({name for name, _ in places}),
                 "out": out, "ends": [("met4", tpl.pin(n)) for n in los] + [("met4", s) for bs in stripes.values() for s in bs],
                 "what": "the tie row", "hint": "give another y for the row"}
 
@@ -585,25 +585,32 @@ def _schematic_links(srv, work: str, lib: str, cell: str, blocks: list[dict], tp
     return out
 
 
-def _schematic_conn(srv, work: str, lib: str, cell: str) -> dict[str, dict[str, str]]:
+def _schematic(srv, work: str, lib: str, cell: str):
+    """The cell's schematic connectivity (schematic.Connectivity), None without a schematic."""
     from undine.schematics import schematic, xschem
     prj = srv.project(work)
     sch = prj.library(lib).cell_path(cell, ".sch")
     if not sch.is_file():
-        return {}
-    conn = schematic.connectivity(sch, xschem.SymbolResolver(prj.symbol_paths()), cell)
-    return {d.name: dict(d.nets) for d in conn.devices}
+        return None
+    return schematic.connectivity(sch, xschem.SymbolResolver(prj.symbol_paths()), cell)
+
+
+def _schematic_conn(srv, work: str, lib: str, cell: str) -> dict[str, dict[str, str]]:
+    conn = _schematic(srv, work, lib, cell)
+    return {} if conn is None else {d.name: dict(d.nets) for d in conn.devices}
 
 
 def connectivity_report(srv, work: str, lib: str, cell: str, a: dict) -> dict:
     """tt_connectivity's answer (also the HTTP route's): ttassembly.connectivity, with the schematic's nets as the
-    expected connections of the bound cells' pins."""
+    expected connections of the bound cells' pins and its ports as the top labels there must be."""
     prj = srv.project(work)
     prof = prj.pdk.profile if prj.pdk else None
     if prof is None or prof.family != tt.FAMILY or prof.stack is None:
         raise ValueError("the connectivity check is for Tiny Tapeout SKY130 tiles")
     db = srv.db(work, lib)
-    conns = _schematic_conn(srv, work, lib, cell)
+    sch = _schematic(srv, work, lib, cell)
+    conns = {} if sch is None else {d.name: dict(d.nets) for d in sch.devices}
+    ports = () if sch is None else tuple(dict.fromkeys(n for n, _ in sch.ports if n))
     with db.lock:
         ly = db.layout
         top = ly.cell(cell)
@@ -632,8 +639,8 @@ def connectivity_report(srv, work: str, lib: str, cell: str, a: dict) -> dict:
         tied = a.get("tied") or ()
         if isinstance(tied, str) or not all(isinstance(x, str) for x in tied):
             raise ValueError('tied is a list of labels tied by design: ["uo_out[0]", "xsar.VREFN", "ana_cdac8.VREFN"]')
-        out = tt.connectivity(ly, top, prof, expect, g, pw, tied=tuple(tied))
-    out["schematic"] = bool(conns)
+        out = tt.connectivity(ly, top, prof, expect, g, pw, tied=tuple(tied), ports=ports)
+    out["schematic"] = sch is not None
     if unbound:
         out["not_in_schematic"] = unbound
     return out
@@ -749,7 +756,8 @@ def specs(T) -> list[dict]:
                         "(VGND, VSS, vssd1 ..., any case; ground adds names) anywhere in the hierarchy on a VGND stripe's "
                         "net and every power label (VPWR, VDD, vccd1 ...; power) on VDPWR's, no other label of a placed "
                         "cell on a stripe's net (a strap across a cell's own route), no two top labels on one net, and per "
-                        "schematic net its bound cells' pins on one metal net, the top label's of that name. Labels "
+                        "schematic net its bound cells' pins on one metal net, the top label's of that name, and per "
+                        "port of the schematic a met4 label of its name on the top (else LVS misses the pin). Labels "
                         "inside the PDK's standard cells are not checked against the stripes. tied: labels tied to a "
                         "supply or to each other by design ('uo_out[0]' a top label, 'xsar.VREFN' a placed cell's by "
                         "its instance or cell name), left out of the stripe and top-short rules. The tt_metal check of "

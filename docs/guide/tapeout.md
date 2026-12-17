@@ -21,7 +21,8 @@ is written without `vendor/`, `report.json` says why and the `vendor` check warn
 Its layout checks mirror the precheck of `tt-support-tools` (Apache-2.0) using the official pin table (`server/undine/data/tt_sky130A_analog.json`):
 exact 1x2 / 2x2 project area with a `prBoundary` (235/4), every template pin and power stripe on met4 (71/20) and its pin purpose (71/16)
 at its fixed position, `VGND` / `VDPWR` met4 stripes (>= 1.2 um, within 10 um of the bottom and top edge), no pin overlaps, no Metal 5,
-`ua[n]` wired to metal exactly when `analog_pins` says so and described in `info.yaml`, nwell-to-urpm spacing, and
+`ua[n]` wired to metal exactly when `analog_pins` says so and described in `info.yaml` (at least one: the precheck takes
+`analog_pins: 0` as a digital project), nwell-to-urpm spacing, and
 the tile's metal connectivity (`tt_metal`, see [Assembling a tile](#assembling-a-tile); not part of the precheck).
 As in the precheck, which reads the top cell's own polygons, the pin purpose (71/16) of the pins and the power
 stripes and the labels that name the stripes are read from the top cell only. A hardened macro's own `VPWR` / `VGND`
@@ -175,7 +176,8 @@ Two checks read a tile, before and after drawing:
   `VDD`, `vccd1`, ...) on `VDPWR`'s, that VGND and VDPWR are not one net, that no other label of a placed cell is on
   a stripe's net (a strap across a cell's own route; labels inside the PDK's standard cells are not checked, metal
   alone puts their pins on a rail where a tie or diode joins them), that no two top labels are one net, and that the
-  pins of each schematic net's bound cells are one metal net, the top label's of that name. `tied` names labels tied
+  pins of each schematic net's bound cells are one metal net, the top label's of that name, and that each port of the
+  schematic has a met4 label of its name on the top cell (else LVS does not find the pin). `tied` names labels tied
   to a supply or to each other by design (`uo_out[0]`, `xsar.VREFN` by instance or cell name), which those two rules
   leave out. A via3 on a MIM capacitor's `capm` joins the plate, not the met3 under it. Without the schematic's nets
   it is also the `tt_metal` check of the target, so the panel and the export run it; there, having no `tied`, a label

@@ -135,8 +135,8 @@ pixi run python examples/make_tt_inverter.py demo mylib
 | **作成者**(**Author**) | `author` | 自分の名前 |
 | **説明**(**Description**) | `description`、および `docs/info.md` の *How it works* | `A CMOS inverter from ua[0] to ua[1]` |
 
-パネルのラベルの中には、短いヒントが続くものがあります。たとえば **使用するアナログピン数: 0〜6(空欄なら配線済みの数)**
-(**Analog pins used: a number 0-6 (blank = as many as are wired)**)です。ヒントは欄の入力のしかたを示しています。そのほかに、
+パネルのラベルの中には、短いヒントが続くものがあります。たとえば **使用するアナログピン数: 1〜6(空欄なら配線済みの数)**
+(**Analog pins used: a number 1-6 (blank = as many as are wired)**)です。ヒントは欄の入力のしかたを示しています。そのほかに、
 次の点に注意します:
 
 - **トップモジュール** は、`tt_um_` のあとに英字、数字、アンダースコアが続く形で、シャトルの中で一意である必要があります。

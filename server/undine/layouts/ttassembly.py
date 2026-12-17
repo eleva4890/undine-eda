@@ -697,7 +697,7 @@ def _metal_extract(layout: kdb.Layout, cell: kdb.Cell, profile):
 
 def connectivity(layout: kdb.Layout, cell: kdb.Cell, profile, expect: dict[str, list[tuple[str, kdb.Point, str]]] | None = None,
                  ground: tuple[str, ...] = GROUND, power: tuple[str, ...] = POWER, limit: int = 40,
-                 tied: tuple[str, ...] = (), strict: bool = True) -> dict:
+                 tied: tuple[str, ...] = (), strict: bool = True, ports: tuple[str, ...] = ()) -> dict:
     """The tile's metal-only connectivity (_metal_extract), checked:
     - every ground label (`ground`, any case) anywhere in the hierarchy is on a VGND stripe's net, every power label on
       a VDPWR stripe's, and the two stripes are different nets;
@@ -706,7 +706,9 @@ def connectivity(layout: kdb.Layout, cell: kdb.Cell, profile, expect: dict[str, 
       their pins on a rail where a tie or a diode joins them, which is right;
     - differently named labels of the top cell are on different nets (no two pins shorted);
     - `expect` {net: [(metal, point, what)]} (the schematic's nets at the placed cells' pins): the points of a net
-      are one metal net, the top label's of that name when there is one, and two nets are not one.
+      are one metal net, the top label's of that name when there is one, and two nets are not one;
+    - `ports` (the schematic's ports of the top): each has a text of its name on met4.label (any case, as LVS reads
+      it; a text on met4.pin is no pin to LVS) on the top cell, else LVS does not find the pin.
     `tied`: the labels tied to a supply or to each other by design, "pin" (a top label, or that label in any cell),
     "cell.pin" or "instance.pin" (a placed cell by the schematic instance it is bound to): left out of the two rules
     above. strict=False (the tt_metal check of the target, which has no `tied`): those two rules give warnings, and
@@ -722,6 +724,7 @@ def connectivity(layout: kdb.Layout, cell: kdb.Cell, profile, expect: dict[str, 
         n = l2n.probe_net(R[metal], p)
         return None if n is None else (n.circuit().name, n.cluster_id)
     labels = []                                   # (text, metal, point, where, net)
+    on_met4 = set()                               # the top's texts on met4.label (LVS's pins; not met4.pin), upper-cased
     for lab in profile.pin_label_layers:
         metal = lab.removesuffix(".label")
         if metal not in metals or (ld := profile.layers.get(lab)) is None:
@@ -738,6 +741,8 @@ def connectivity(layout: kdb.Layout, cell: kdb.Cell, profile, expect: dict[str, 
                     t = sh.text.transformed(it.trans())
                     where = "top" if it.cell_index() == cell.cell_index() else layout.cell(it.cell_index()).name
                     labels.append((t.string, metal, kdb.Point(t.x, t.y), where))
+                    if key == ld and metal == MAX_METAL and where == "top":
+                        on_met4.add(t.string.upper())
                 it.next()
     labels = list(dict.fromkeys(labels))
     labels = [(*lb, probe(lb[1], lb[2])) for lb in labels]
@@ -786,6 +791,10 @@ def connectivity(layout: kdb.Layout, cell: kdb.Cell, profile, expect: dict[str, 
         if len({n for n in names if not is_tied(n, "top")}) > 1:
             soft.append(f"top labels {sorted(names)} are one metal net (short)")
     net_of = {n: net for net, names in top_nets.items() for n in names}
+    for name in ports:
+        if name.upper() not in on_met4:
+            errors.append(f"port {name} of the schematic has no met4 label on the top cell (LVS will not find the pin): "
+                          "label its template pin, or connect it with tt_connect_pin")
     checked = 0
     group_of: dict = {}
     for name, points in (expect or {}).items():
