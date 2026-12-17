@@ -273,7 +273,7 @@ def pick_pdk(pdks: dict[str, Pdk], spec: str, pinned: str | None = None) -> Pdk 
         return pin.find_install(candidates, spec, pinned)
 
     def priority(pdk: Pdk):
-        tested = profiledata.tested_commits(pdk.family, pdk.variant)
+        tested = profiledata.tested_commits(pdk.family, pdk.name)
         rank = tested.index(pdk.version) if pdk.version in tested else len(tested)
         return pcell.macros_dir(pdk) is None, rank
 

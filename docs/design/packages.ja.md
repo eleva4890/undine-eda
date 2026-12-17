@@ -705,6 +705,11 @@ TOML のファイルは Python のプロファイルから書き出し、`test_p
 commit を返し、`pick_pdk` は PDK の名前だけが指定されたときにそれを優先し(今は GF180 と IHP でも)、`pixi run pdk`
 (`python -m undine pdk enable sky130`)と `setup.sh`(`python -m undine pdk tested FAMILY`)は自分では commit を書きません。
 
+テスト済みの `[[pdk]]` では、`verified_variants` にパッケージで定義したバリアントを重複なく 1 件以上列挙し、
+検証範囲を限定できます。省略すると従来どおりファミリー全体が対象です。未検証のパッケージをこの指定だけで
+検証済みにすることはできません。IHP では `e73adb40` は両プロセス、`89d42ee6` は SG13G2 のみが対象です。
+プロジェクトの PDK 選択時には `profiledata.tested_commits(family, variant)` でこの順序を保って絞り込みます。
+
 <a id="licences"></a>
 
 ## ライセンス
