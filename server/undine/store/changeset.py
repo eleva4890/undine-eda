@@ -989,7 +989,12 @@ class Changesets:
         libs = list(meta.get("libs") or meta.get("base") or [])
         if meta.get("git") and meta["status"] == "open":
             try:
-                libs += [n for n in _lib_dirs(self.srv.project(meta["preview"])) if n not in libs]
+                prj = self.srv.project(meta["preview"])
+                libs += [n for n in _lib_dirs(prj) if n not in libs]
+                # one it made and deleted again (delete_library): its log, which no base had, holds its records
+                base = meta["git"].get("base_seq") or {}
+                libs += sorted(p.stem for p in (prj.path / "history").glob("*.jsonl")
+                               if p.stem not in libs and p.stem not in base and p.stem != PROJECT_LOG)
             except (KeyError, ValueError):
                 pass
         return libs
@@ -1663,7 +1668,7 @@ class Changesets:
                     p.unlink(missing_ok=True)
             for db in dbs.values():
                 self._reread_layout(db)
-        self._reread(project)
+        self._reread(project, {n: d / rel for n, rel in (state.get("lib_dirs") or {}).items()})
         if not done:
             self._note(meta, (f"Undine stopped while {'reverting' if revert else 'applying'} this changeset "
                               f"({state.get('t')}); the {state.get('action')} was taken back")
@@ -2059,8 +2064,9 @@ class Changesets:
         first (an undo is re-applied, a redo or an earlier restore taken back), so an addition that was undone after the
         checkpoint comes back. Cells created after `to` are removed when they are back to how they were created and
         nothing that remains refers to them, and so are libraries created after it, with their logs, once nothing of
-        theirs remains. All or nothing: the working copy's files and logs are snapshotted first and put back if any
-        step fails.
+        theirs remains. A library deleted after it (delete_library) comes back first, from the folder set aside then
+        (_libraries_at); one a restore after it brought back is set aside again last. All or nothing: the working
+        copy's files and logs are snapshotted first and put back if any step fails.
 
         Dependency operations (the project log's {k: "d"} records) are taken back newest first, project.json key by key
         and undine.lock whole as each record had them before, recorded as one `restore` record of the project log,
@@ -2081,6 +2087,9 @@ class Changesets:
         made_views: list[tuple[str, str, str, str]] = []
         made_cells: list[tuple[str, str, str | None]] = []
         made_libs: list[str] = []
+        # a library's effects after `to` ({"k": "l"}), newest first: one deleted or set aside again (kept) was there
+        # at `to`, one made or brought back by a restore was not (its oldest effect says which)
+        lib_effects: dict[str, list[dict]] = {}
         # a view or layout cell deleted with its content (delete_cell) after `to` and made again after that: the
         # remake is taken out where its creation is inverted (its later edits inverted before it), so the deletion's
         # inverse finds its place free, and is not one to drop at the end (_drop_made)
@@ -2098,6 +2107,10 @@ class Changesets:
                 dep_undo += [e for e in reversed(r.get("effects") or []) if e.get("k") == "d" and "before" in e]
                 continue
             remade: list[dict] = []
+            if r["op"] not in ("undo", "redo"):
+                for e in reversed(r.get("effects") or []):
+                    if e["k"] == "l":
+                        lib_effects.setdefault(lib, []).append(e)
             if r["op"] == "undo":
                 orig = logs[lib].get(r.get("of")) or {}
                 eff = orig.get("effects") or []
@@ -2130,6 +2143,11 @@ class Changesets:
             view = orig.get("view") or r.get("view")
             key = (lib, "layout", None) if view == "layout" else (lib, view, orig.get("cell") or r.get("cell"))
             groups.setdefault(key, []).extend(eff)
+        back, aside, gone = self._libraries_at(work, lib_effects)
+        if gone:                                       # not there now and not at `to`: nothing of theirs to replay
+            groups = {k: v for k, v in groups.items() if k[0] not in gone}
+            made_views = [x for x in made_views if x[0] not in gone]
+            made_cells = [x for x in made_cells if x[0] not in gone]
         m = {"op": "restore", "args": {"to": to}, "to": to, "actor": actor, "reason": f"restore to checkpoint {to}", "changeset": cid}
         cancelled = [x["op_id"] for x in self.pending_ops(meta) if (x["gseq"] or 0) > to]
         if cancelled:                                  # agents' operations waiting for a fetch: no fetch replays them now
@@ -2142,6 +2160,10 @@ class Changesets:
         wroot, snap, names = self._snapshot(meta, ".restore-")
         try:
             with live.operation():
+                said: dict[str, list[dict]] = {}       # the library effects of this restore, in its record of each
+                for e in back:                         # first: what is replayed below may be in them
+                    self._bring_library_back(work, e)
+                    said[e["lib"]] = [{**e, "do": "add"}]
                 for (lib, view, cell), eff in groups.items():
                     if view == "layout":
                         self.srv.db(work, lib).replay(eff, dict(m))
@@ -2151,12 +2173,14 @@ class Changesets:
                 syms = [wprj.library(lib).cell_path(cell, ".sym") for lib, view, cell in groups if view == "symbol"]
                 self._sync_netlists(work, [s.relative_to(wprj.path).as_posix() for s in syms if s.is_relative_to(wprj.path)])
                 dropped = self._drop_made(work, made_views, made_cells, m, made_libs)
+                for lib in aside:                      # last: brought back by a restore after `to`, set aside again
+                    said[lib] = [self.delete_library(work, lib)]
                 if dropped:                                    # their records went with them: numbering goes on past
                     live.raise_floor(self._floor_dir(meta), recs[-1][1]["gseq"])
                 if dep_undo and self._undo_deps(work, dep_undo, m):
                     dropped = dropped | {PROJECT_LOG}           # its restore record says so already
                 for lib in sorted({lib for lib, r in recs if r["gseq"] > to} - dropped):    # every library the restore covers says so
-                    self.srv.oplog(work, lib).append({**m, "cell": None, "view": None, "effects": []})
+                    self.srv.oplog(work, lib).append({**m, "cell": None, "view": None, "effects": said.get(lib, [])})
                 if dep_undo:                                   # last: all or nothing, so nothing to put back after it
                     _sync_offline(self.srv, work, wait=False)  # a state with no lock gets none
                     self.srv.deps_changed(work)
@@ -2263,6 +2287,13 @@ class Changesets:
         for lib in libs:                                   # newest first
             prj = self.srv.project(work)
             folder = _lib_dirs(prj).get(lib)
+            if folder is None and lib not in prj.library_specs():     # deleted after it was made: only its log is left
+                log = self.srv.oplog(work, lib).path
+                with self.srv.lock:
+                    self.srv.logs.pop(log, None)
+                log.unlink(missing_ok=True)
+                dropped.add(lib)
+                continue
             if folder is None or not folder.resolve().is_relative_to(prj.path.resolve()):
                 continue
             db = self.srv.db(work, lib)
@@ -2284,6 +2315,86 @@ class Changesets:
             prj.save()
             dropped.add(lib)
         return dropped
+
+    # ------------------------------------------------------------------ a library deleted (delete_library)
+
+    def _aside_dir(self, work: str) -> Path:
+        project, cid = work.split("~")[:2]
+        return self._shadow_root(project, cid) / "deleted"
+
+    def delete_library(self, work: str, lib: str) -> dict:
+        """Takes library `lib`, one of the project's own, out of the working copy `work`: its layout saved (recorded)
+        if it has unsaved edits, its folder moved beside the working copy (kept until the changeset closes, for a
+        restore), its project.json entry removed, its layout and editors dropped. Its log stays. Returns the effect
+        that records it: {"k": "l", "do": "del", "lib", "kept": the folder set aside, "spec": the entry, "at": its
+        place}. The checks (nobody places its cells) are the caller's."""
+        prj = self.srv.project(work)
+        folder = _lib_dirs(prj).get(lib)
+        if folder is None or prj.library(lib).readonly:
+            raise ChangesetError(f"library {lib} is not one of the project's own")
+        cid = work.split("~")[1]
+        for db in self._layouts(work, [lib]).values():
+            if db.dirty:
+                with db.recording("save", {}, "system", None, cid):
+                    db.save()
+        aside = self._aside_dir(work) / f"{lib}-{uuid.uuid4().hex[:8]}"
+        aside.parent.mkdir(parents=True, exist_ok=True)
+        with self.srv.lock:
+            self.srv.dbs.pop((work, lib), None)
+            for k in [k for k in self.srv.editors if Path(k).is_relative_to(folder)]:
+                del self.srv.editors[k]
+        if folder.is_dir():
+            shutil.move(str(folder), str(aside))
+        else:
+            aside.mkdir()                              # never saved: no file yet
+        try:
+            with prj.editing():
+                libs = prj.meta.get("libraries") or {}
+                at = list(libs).index(lib)
+                spec = libs.pop(lib)
+                prj.save()
+        except Exception:
+            shutil.move(str(aside), str(folder))
+            raise
+        return {"k": "l", "do": "del", "lib": lib, "kept": aside.name, "spec": spec, "at": at}
+
+    def _bring_library_back(self, work: str, e: dict) -> None:
+        """A library deleted (delete_library effect `e`) back in the working copy, as it was then."""
+        lib, aside = e["lib"], self._aside_dir(work) / e["kept"]
+        prj = self.srv.project(work)
+        if lib in prj.library_specs():
+            raise ChangesetError(f"library {lib} exists again: it cannot be brought back")
+        if not aside.is_dir():
+            raise ChangesetError(f"the files of library {lib} set aside when it was deleted are gone")
+        spec = e["spec"]
+        folder = prj.lib_path(spec if isinstance(spec, str) else spec["path"])
+        if folder.exists():
+            raise ChangesetError(f"{folder.relative_to(prj.path)} exists: library {lib} cannot be brought back there")
+        shutil.copytree(aside, folder, symlinks=True)      # a copy: a later restore may need it again
+        with prj.editing():
+            libs = list((prj.meta.get("libraries") or {}).items())
+            libs.insert(min(e.get("at", len(libs)), len(libs)), (lib, spec))
+            prj.meta["libraries"] = dict(libs)
+            prj.save()
+        with self.srv.lock:
+            self.srv.dbs.pop((work, lib), None)
+
+    def _libraries_at(self, work: str, effects: dict[str, list[dict]]) -> tuple[list[dict], list[str], set[str]]:
+        """What a restore does with the libraries deleted or brought back after its checkpoint (`effects`: their
+        {"k": "l"} effects after it, newest first): (the deletions to bring back first, each the newest one: its files
+        have every edit after `to` that the restore then takes back; the libraries to set aside again at the end, which
+        a restore after `to` brought back; those neither there now nor at `to`, whose records are not replayed)."""
+        have = set(_lib_dirs(self.srv.project(work)))
+        back, aside, gone = [], [], set()
+        for lib, eff in effects.items():
+            was = eff[-1]["do"] == "del"               # its oldest: deleted, so it was there at `to`
+            if was and lib not in have:
+                back.append(next(e for e in eff if e["do"] == "del" and e.get("kept")))
+            elif not was and lib in have and eff[-1].get("kept"):
+                aside.append(lib)                      # one made after `to` goes as before (_drop_libraries)
+            elif not was and lib not in have:
+                gone.add(lib)
+        return back, aside, gone
 
     # ------------------------------------------------------------------ dependency operations (docs/design/packages.md)
 
@@ -3500,9 +3611,9 @@ class Changesets:
         changed = self._changed_cells(meta, self.changes(project, meta))
         skip = self.unused_generated(project, meta, changed)
         for (lib, cell), views in sorted(changed.items()):
-            if (lib, cell) in skip:
-                continue
             wprj = self.srv.project(work)
+            if (lib, cell) in skip or lib not in wprj.library_specs():     # a library deleted since: nothing to check
+                continue
             has_sch = wprj.library(lib).cell_path(cell, ".sch").is_file()
             # a layout as it is in memory too: a library whose layout was never saved yet (a reader commits nothing)
             has_lay = ((wprj.library(lib).has_layout() or (work, lib) in getattr(self.srv, "dbs", {}))
@@ -3816,7 +3927,8 @@ class Changesets:
                              "files": {rel: {"ours": seen[rel] if rel in seen else _file_digest(d / rel),
                                              "new": _digest(data), **self._sizes(d, rel, data)}
                                        for rel, data in sorted(writes.items())},
-                             "record": {"libs": meta.get("libs"), "evidence": meta.get("evidence")}}
+                             "record": {"libs": meta.get("libs"), "evidence": meta.get("evidence")},
+                             "lib_dirs": {n: p.relative_to(d).as_posix() for n, p in _lib_dirs(prj).items()}}
                     if revert:
                         state["kept"] = [p for p in plan["kept"] if gitmerge.kind_of(p) != "log"]
                     self._write_merging(state_file, state)       # before anything is written: what a recovery needs
@@ -3856,7 +3968,7 @@ class Changesets:
                     del self.srv.dbs[k]
                 for k in [k for k in self.srv.editors if Path(k).is_relative_to(d)]:
                     del self.srv.editors[k]
-        self._reread(project)
+        self._reread(project, _lib_dirs(prj))
         return {**out, "kept": state["kept"]} if revert else out
 
     @staticmethod
@@ -4524,11 +4636,25 @@ class Changesets:
         except Exception as e:
             print(f"undine: cannot read the layout of {db.lib.name} again: {e}", file=sys.stderr)
 
-    def _reread(self, project: str) -> None:
+    def _reread(self, project: str, before: dict[str, Path] | None = None) -> None:
         """After a merge wrote the project's files: its open layouts read them again, its editors forget the symbols
-        they read (and the connectivity derived from them)."""
-        d = self.srv.project(project).path
+        they read (and the connectivity derived from them). The layouts and editors of a library the merge took out
+        (delete_library; `before`: the libraries' folders before it) are dropped, and its folder once empty (git keeps
+        no folder; the merge removed its cell folders)."""
+        prj = self.srv.project(project)
+        d, now = prj.path, prj.library_specs()
+        went = {lib: folder for lib, folder in (before or {}).items() if lib not in now}
+        gone = list(went.values())
+        for folder in gone:
+            try:
+                folder.rmdir()
+            except OSError:                               # files the merge did not write (untracked), or gone
+                pass
         with self.srv.lock:
+            for k in [k for k in self.srv.dbs if k[0] == project and k[1] in went]:     # a PDK's or a dependency's stay
+                del self.srv.dbs[k]
+            for k in [k for k in self.srv.editors if any(Path(k).is_relative_to(f) for f in gone)]:
+                del self.srv.editors[k]
             dbs = [db for (name, _), db in self.srv.dbs.items() if name == project]
             eds = [ed for k, ed in self.srv.editors.items() if Path(k).is_relative_to(d)]
         for db in dbs:

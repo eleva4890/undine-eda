@@ -130,6 +130,42 @@ def test_a_deleted_schematic_comes_back_with_undo_and_goes_again_with_redo():
     shutil.rmtree(root)
 
 
+def test_delete_cell_with_intent_takes_the_whole_cell_and_a_restore_brings_it_back():
+    """intent: true deletes the cell's design intent with its last views, in the same operation (one restore point):
+    no file and no folder is left, and a restore to before it brings the intent back as it was."""
+    root, srv, ctx, p = _project()
+    lib = srv.project(ctx.work).library("l")
+    _call(ctx, "create_cell", lib="l", cell="tmp", views=["schematic", "layout"])
+    _call(ctx, "add_intent", lib="l", cell="tmp", kind="goal", text="a scratch tile")
+    _call(ctx, "set_port_intent", lib="l", cell="tmp", port="A", kind="signal_in")
+    f = lib.path / "tmp/tmp.intent.yaml"
+    text = f.read_text()
+    mark = _call(ctx, "get_changeset")["restore_point_now"]
+    # with a view left, intent is refused
+    assert "would stay" in _refused(ctx, "delete_cell", lib="l", cell="tmp", views=["layout"], intent=True)
+    dry = _call(ctx, "delete_cell", lib="l", cell="tmp", intent=True, dry_run=True)
+    assert dry["intent"] == "tmp.intent.yaml" and f.is_file()
+    out = _call(ctx, "delete_cell", lib="l", cell="tmp", intent=True)
+    assert out["views"] == ["layout", "schematic"] and out["intent"] == "tmp.intent.yaml"
+    assert not (lib.path / "tmp").exists()                   # nothing of the cell is left, its folder neither
+    ops = [o for o in ctx.cs.timeline("p", ctx.changeset)["ops"] if "delete_cell" in o["ops"]]
+    assert len(ops) == 1 and "l/tmp (intent)" in ops[0]["cells"]     # one operation: one restore point
+    _call(ctx, "restore_changeset", to=mark)
+    assert f.read_text() == text and (lib.path / "tmp/tmp.sch").is_file()
+    # a cell left with only its intent: the default views are none, and intent: true takes the intent
+    _call(ctx, "delete_cell", lib="l", cell="tmp")
+    assert f.is_file() and not (lib.path / "tmp/tmp.sch").exists()
+    assert "intent: true deletes it" in _refused(ctx, "delete_cell", lib="l", cell="tmp")
+    out = _call(ctx, "delete_cell", lib="l", cell="tmp", intent=True)
+    assert out["views"] == [] and not (lib.path / "tmp").exists()
+    # a cell with no intent: intent: true says so
+    _call(ctx, "create_cell", lib="l", cell="bare", views=["schematic"])
+    assert "no design intent" in _refused(ctx, "delete_cell", lib="l", cell="bare", views=[], intent=True)
+    out = _call(ctx, "delete_cell", lib="l", cell="bare", intent=True)
+    assert "intent" not in out and "no design intent" in out["note"]
+    shutil.rmtree(root)
+
+
 def test_a_point_before_a_deletion_is_reached_after_the_name_is_made_again():
     """Deleting a pilot and starting it again under its name: a restore to before the deletion takes the new one out
     (its creation inverted, after its edits) and brings the deleted one back as it was; restoring to after the remake
