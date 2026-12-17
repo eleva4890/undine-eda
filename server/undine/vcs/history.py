@@ -20,11 +20,11 @@ changed there), and a cell's log asks git for both paths. That is history only: 
 
 Every other file of the project (project.json, undine.lock, history/<lib>.jsonl, .gitattributes, another file in a
 cell's folder, a deeper file) is "other"; status and diff list at most MAX_OTHER of them (the first by path). Undine's own
-output (gitmerge.GITIGNORE: runs/, tapeout/, llm/, .undine/, *.pre-split, as git-setup's .gitignore has them) is never
-listed, whether or not the repository ignores it (a plain `git init`, a repository holding several projects): git
-gets it as exclude pathspecs, so that a status poll does not walk thousands of job files, and what a commit has of it
-anyway is left out. The libraries are the working tree's project.json (HEAD's while that one cannot be read: a conflict
-in it), also for old commits.
+output (gitmerge.GITIGNORE: runs/, tapeout/, llm/, .undine/, *.pre-split, the changesets' records, evidence and
+request log, as git-setup's .gitignore has them) is never listed, whether or not the repository ignores it (a plain
+`git init`, a repository holding several projects): git gets it as exclude pathspecs, so that a status poll does not
+walk thousands of job files, and what a commit has of it anyway is left out. The libraries are the working tree's
+project.json (HEAD's while that one cannot be read: a conflict in it), also for old commits.
 
 A file's status, against HEAD (or a commit's, against its first parent): added, deleted, modified (a type change too),
 untracked (not ignored), conflicted (unmerged in the index, whatever the sides did). No renames (--no-renames
@@ -42,7 +42,7 @@ status   git status --porcelain=v1 -z --untracked-files=all of the project direc
          the same for the layout's textconv and a .oas file; hook, the pre-commit hook git runs (core.hooksPath's too)
          is executable and has a line that runs `undine precommit`; gitignore, the lines of gitmerge.GITIGNORE the
          project directory's .gitignore lacks (a project set up before a line was added there: git then shows that
-         output, the request log of the changesets, as untracked files), which git-setup adds and nothing else does.
+         output, the changeset records and request log, as untracked files), which git-setup adds and nothing else does.
 log      git log --name-status --diff-merges=first-parent of HEAD, the project directory as the pathspec (with lib and
          cell: that cell's view files, and --full-diff, so that a commit still lists everything it changed in the
          project), newest first. git's history simplification applies: a merge that took the project's files from one

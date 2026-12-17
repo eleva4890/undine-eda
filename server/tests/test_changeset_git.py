@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import klayout.db as kdb
@@ -47,7 +48,8 @@ def boxes(db, cell="top"):
 
 
 def status(d: Path) -> list[str]:
-    """The user's `git status`, but the changeset records (in the project, not ignored: theirs to commit or not)."""
+    """The user's `git status`, but the changeset files (records and evidence: a repository not set up by git-setup
+    may list them)."""
     return [x for x in git(d, "status", "--porcelain").splitlines() if "changesets/" not in x]
 
 
@@ -257,6 +259,29 @@ def test_the_working_copy_is_committed_when_the_lease_ends_and_before_the_checks
     shutil.rmtree(root)
 
 
+def test_a_lapsed_mcp_lease_is_committed_with_no_screen_open():
+    """`undine call` keeps its MCP session between calls: its lease lapses (120 s without a write) and the server
+    commits the working copy by itself, not only when a screen polls /live."""
+    root, srv, cs = tc.setup()
+    c = TestClient(create_app(srv, None))
+    ctx = T.ToolCtx(srv, "p", actor="agent:test", owner="mcp:s1", owner_kind="mcp")
+    assert not T.call(ctx, "open_changeset", {"title": "Raise R1", "reason": "less current"})[1]
+    cid = ctx.changeset
+    args = {"lib": "l", "cell": "top", "instance": "R1", "params": {"value": "10k"}, "reason": "faster"}
+    assert not T.call(ctx, "set_instance_params", args)[1]
+    srv.leases.get(cid).expires = 0                                        # lapsed; nobody asks who writes
+    srv.watch_leases(0.05)
+    try:
+        for _ in range(200):
+            if c.get(f"/api/p/p/changesets/{cid}").json()["git"]["commits"]:
+                break
+            time.sleep(0.05)
+        assert c.get(f"/api/p/p/changesets/{cid}").json()["git"]["commits"] == 1
+    finally:
+        srv._lease_watch.set()
+    shutil.rmtree(root)
+
+
 def test_discard_archives_the_commits_and_keeps_the_branch():
     root, srv, cs = tc.setup()
     p = root / "p"
@@ -441,8 +466,9 @@ def test_apply_to_a_clean_project_is_a_merge_commit():
     assert f"the branch undine/p/{cid} (kept as refs/undine/changesets/p/{cid})" in msg
     assert "Checks:\n- LVS l/top (proposal): not run\n- LVS l/top (baseline): not run" in msg
     assert set(a["paths"]) == {"history/l.jsonl", "libs/l/top/top.sch", "libs/l/top/top.netlist.yaml"}
-    # the index and the working tree are the commit's: nothing is left to commit but the changeset's own records
-    assert status(p) == [] and git(p, "diff", "--cached", "--name-only") == ""
+    # the index and the working tree are the commit's, and git-setup's .gitignore keeps the changeset's record out
+    assert git(p, "status", "--porcelain") == "" and git(p, "diff", "--cached", "--name-only") == ""
+    assert (p / "changesets" / f"{cid}.json").is_file()
     assert "value=10k" in git(p, "show", "HEAD:libs/l/top/top.sch") and tc.value(srv) == "10k"
     assert git(p, "diff", "--name-only", head, "HEAD").splitlines() == sorted(a["paths"])
     assert not (root / ".changesets" / "p" / cid).exists() and len(git(p, "worktree", "list").splitlines()) == 1

@@ -99,11 +99,11 @@ To read a library's layout outside Undine, read all its `<cell>/<cell>.oas` file
 The files of a project are meant to be kept in git: schematics are text, layout cells are separate files, and saving
 does not touch unchanged cells. `python -m undine git-setup PROJECT` makes the project directory a git repository (or
 uses the one it is in), ignores job results, tapeout bundles, the agent's log, the installed dependencies, the
-`layout.oas.pre-split` a format conversion leaves, the evidence archived with each changeset (its runs, as hard links)
-and the API's request log with the results it keeps for retries (`/runs/`, `/tapeout/`, `/llm/`, `/.undine/`,
-`*.pre-split`, `/changesets/*/evidence/`, `/changesets/requests.jsonl` and `/changesets/requests/`; anchored at the top
-of the project, so that a library named `runs` is not ignored; the changeset records themselves and
-[undine.lock](../guide/libraries.md#undinelock) are kept), registers drivers for git and installs a hook:
+`layout.oas.pre-split` a format conversion leaves, the changeset records, the evidence archived with each changeset
+(its runs, as hard links) and the API's request log with the results it keeps for retries (`/runs/`, `/tapeout/`,
+`/llm/`, `/.undine/`, `*.pre-split`, `/changesets/*.json`, `/changesets/*/evidence/`, `/changesets/requests.jsonl` and
+`/changesets/requests/`; anchored at the top of the project, so that a library named `runs` is not ignored;
+[undine.lock](../guide/libraries.md#undinelock) is kept), registers drivers for git and installs a hook:
 
 - a **diff driver** for layout files (`*.oas`, `*.gds`: `diff=undine-layout`), so that `git diff`, `git log -p` and
   `git show` print layout cells as sorted text:
@@ -230,8 +230,9 @@ set up: a refused open does not make the project a repository. What a changeset 
 | `refs/undine/changesets/<project>/<id>` | the branch kept once the changeset is applied or discarded (the branch itself is deleted): its commits stay for the evidence and a revert. Also where a branch goes whose changeset has no record (a server stopped while opening it): its working copy committed, its worktrees removed; Undine never deletes a changeset's commits |
 | `Apply <id>: <changeset title>` | the merge commit of an apply on the user's branch (parents HEAD and the tip), made only when the branch has a commit and nothing else was uncommitted (otherwise the record's `why` says which: `no_commit`, `changes`; `failed` when the commit failed); a revert's commit is `Revert <id>: <changeset title>`. Paths git ignores and does not track (the logs, if the project's `.gitignore` leaves `history/` out) stay out of it |
 
-The changeset records (`<project>/changesets/`) are not ignored: they are yours to commit or not, and they never enter
-a commit Undine makes, nor count as a change that keeps an apply from being committed. Undine's commits run no hook of
+The changeset records (`<project>/changesets/<id>.json`) never enter a commit Undine makes, nor count as a change that
+keeps an apply from being committed. git-setup's `.gitignore` ignores them, so `git status` stays clean after an apply
+and `git add -A` leaves them out; to keep one in git, add it with `git add -f`. Undine's commits run no hook of
 the repository, so the pre-commit hook does not check them; the working copy's layouts are saved before each commit.
 
 ## Dependency files

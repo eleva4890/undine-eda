@@ -33,6 +33,7 @@ circuit shows here as its own diff.
 from __future__ import annotations
 
 import re
+import sys
 import threading
 from contextlib import contextmanager
 from copy import deepcopy
@@ -252,6 +253,7 @@ def writable(sch: Path) -> bool:
 
 _MEMO: dict[tuple, dict] = {}       # netlists read from a drawing and not written (a consumer, a read-only library)
 _SYNCED: dict[str, tuple[str, str]] = {}   # netlist file -> (sha of the drawing it was read from, sha of the file)
+_HELD: dict[str, str] = {}          # schematic -> sha of the drawing whose missing symbols kept its netlist as it was
 
 
 def current(sch: Path, resolver: xschem.SymbolResolver, write: bool = True, on_import=None) -> dict:
@@ -267,13 +269,19 @@ def current(sch: Path, resolver: xschem.SymbolResolver, write: bool = True, on_i
             return model
         sha = oplog.sha(sch.read_text(errors="replace"))
         file_sha = oplog.sha(dump(model)) if model is not None else ""
-        if _SYNCED.get(str(npath)) == (sha, file_sha):
+        if _SYNCED.get(str(npath)) == (sha, file_sha) and str(sch) not in _HELD:
             return model
         key = (str(sch), sha, file_sha)
         if not write and key in _MEMO:
             return deepcopy(_MEMO[key])
         before = model
-        model, _ = read_drawing(sch, resolver, model)
+        model, warnings = read_drawing(sch, resolver, model)
+        if before is not None and _drops_missing(before, model, warnings):
+            # a symbol not found (dependencies not installed yet, a symbol moved away) would drop what it draws:
+            # the netlist is kept, and read again once the symbols are there
+            _hold(sch, sha, warnings)
+            return before
+        _HELD.pop(str(sch), None)
         if write and writable(sch):
             _SYNCED[str(npath)] = (sha, oplog.sha(_write(npath, model)))
             if on_import is not None and before is not None and dump(before) != dump(model):
@@ -285,17 +293,71 @@ def current(sch: Path, resolver: xschem.SymbolResolver, write: bool = True, on_i
         return model
 
 
+def _drops_missing(before: dict, after: dict, warnings: list[str]) -> bool:
+    """Whether reading the drawing left out instances, netlist commands or ports of `before` while symbols are missing:
+    what is gone then is the symbols, not the circuit."""
+    if not any(w.startswith("missing symbol") for w in warnings):
+        return False
+    return bool(before["instances"].keys() - after["instances"].keys()
+                or {c.get("name") for c in before["code"]} - {c.get("name") for c in after["code"]}
+                or {p["name"] for p in before["ports"]} - {p["name"] for p in after["ports"]})
+
+
+def _hold(sch: Path, sha: str, warnings: list[str]) -> None:
+    """Marks `sch` as read while symbols are missing (held): said once per drawing."""
+    if _HELD.get(str(sch)) != sha:
+        _HELD[str(sch)] = sha
+        missing = [w for w in warnings if w.startswith("missing symbol")]
+        print(f"undine: {sch}: its netlist is kept as it was, not read from the drawing: "
+              f"{'; '.join(missing[:5])}{' ...' if len(missing) > 5 else ''} (undine lib sync installs the "
+              "dependencies)", file=sys.stderr)
+
+
+_MISSING = re.compile(r"missing symbol .* \(instance (.*)\)$")
+
+
+def _keep_missing(before: dict | None, model: dict, warnings: list[str]) -> dict:
+    """`model` with the instances and netlist commands of `before` that the drawing still has but whose symbols are
+    missing (named in `warnings`) put back where they were: an edit of such a drawing does not drop them."""
+    names = {m.group(1) for w in warnings if (m := _MISSING.match(w))}
+    if before is None or not names:
+        return model
+    inst = {n: r for n, r in before["instances"].items() if n in names and n not in model["instances"]}
+    have = {c.get("name") for c in model["code"]}
+    code = [c for c in before["code"] if c.get("name") in names and c.get("name") not in have]
+    if not inst and not code:
+        return model
+    order = [n for n in before["instances"] if n in model["instances"] or n in inst]
+    instances = {n: model["instances"].get(n, inst.get(n)) for n in order}
+    instances.update((n, r) for n, r in model["instances"].items() if n not in instances)
+    return {**model, "instances": instances, "code": model["code"] + code}
+
+
+def held(sch: Path) -> bool:
+    """Whether the last read of `sch` kept its netlist because symbols were missing (current)."""
+    with _LOCK:
+        return str(sch) in _HELD
+
+
 def sync(sch: Path, resolver: xschem.SymbolResolver) -> dict:
     """After an edit of the drawing: the netlist read from it again, written (kept in memory in a read-only tree)."""
     with _LOCK:
         npath = path_of(sch)
         before = load(npath)
-        model, _ = read_drawing(sch, resolver, before)
+        model, warnings = read_drawing(sch, resolver, before)
         if not writable(sch):
             return current(sch, resolver, write=False)
+        # instances whose symbols are missing are kept (the drawing is read again once they are found: held)
+        kept = _keep_missing(before, model, warnings)
+        sha = oplog.sha(sch.read_text(errors="replace"))
+        if kept is not model:
+            _hold(sch, sha, warnings)
+        else:
+            _HELD.pop(str(sch), None)
+        model = kept
         # a drawing edit that leaves the circuit as it is (a move) needs no writing, nor PyYAML's slow writer
         text = npath.read_text(errors="replace") if model == before else _write(npath, model)
-        _SYNCED[str(npath)] = (oplog.sha(sch.read_text(errors="replace")), oplog.sha(text))
+        _SYNCED[str(npath)] = (sha, oplog.sha(text))
         return model
 
 
@@ -323,7 +385,8 @@ class Watcher(threading.Thread):
     changes, not only the next time something reads it: polls the schematics of the projects' own libraries every
     `interval` seconds (polling also works where file systems send no change notifications, such as Windows drives
     under WSL). Undine's own edits are synced by the editor already, so they are not read twice. An import that changes
-    the netlist is recorded in the library's operation log (op "import_drawing", actor "external"; not undoable)."""
+    the netlist is recorded in the library's operation log (op "import_drawing", actor "external"; not undoable). A
+    schematic whose missing symbols kept its netlist (current: held) is read again on each pass, until they are found."""
 
     def __init__(self, srv, interval: float = 1.0):
         super().__init__(name="undine-netlist-watch", daemon=True)
@@ -363,12 +426,13 @@ class Watcher(threading.Thread):
                     except OSError:
                         continue
                     sig = (st.st_mtime_ns, st.st_size)
-                    seen[str(sch)] = sig
-                    if self.last.get(str(sch)) == sig:
+                    if self.last.get(str(sch)) == sig and not held(sch):
+                        seen[str(sch)] = sig
                         continue
                     resolver = resolver or xschem.SymbolResolver(prj.symbol_paths())
                     current(sch, resolver, write=True, on_import=lambda before, after, prj=prj, lib=lib, cell=cell:
                             self._log(prj.name, lib, cell, before, after))
+                    seen[str(sch)] = sig
                     read.append(str(sch))
         self.last = seen
         return read

@@ -12,12 +12,12 @@ commit, which the panel makes when you ask, below).
 
 A project that is not in a git repository shows **no git** on the button, and the panel offers **Set up git**. It
 does what [`undine git-setup`](../reference/cli.md) does: `git init` in the project directory when it is in no
-repository, `.gitattributes` and `.gitignore` (job results, tapeout bundles, the assistant's log and the installed
-dependencies stay out; the panel never lists them, ignored or not), the diff and merge drivers in this clone's git
-configuration, and a pre-commit hook. When it ran `git init`, it then commits the project's files as they are as the
-first commit (`Project <project>: its files when Undine set up its repository`; Undine's own output and the changeset
-records stay out), so that the proposals you adopt are committed on top of it; otherwise nothing is committed. From
-then on, commit with git as usual.
+repository, `.gitattributes` and `.gitignore` (job results, tapeout bundles, the assistant's log, the installed
+dependencies and the changeset records stay out; the panel never lists them, ignored or not), the diff and merge
+drivers in this clone's git configuration, and a pre-commit hook. When it ran `git init`, it then commits the
+project's files as they are as the first commit (`Project <project>: its files when Undine set up its repository`;
+Undine's own output and the changeset records stay out), so that the proposals you adopt are committed on top of it;
+otherwise nothing is committed. From then on, commit with git as usual.
 
 ```bash
 cd ~/undine-projects/demo          # $UNDINE_ROOT/<project>

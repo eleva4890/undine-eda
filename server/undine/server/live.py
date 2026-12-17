@@ -14,7 +14,8 @@ changeset's records are those after each library's `base_seq`; numbering looks a
 would carry it into the project.
 
 A lease that ends (released, stopped, lapsed) is noted (`ended`): the server commits the working copy then
-(Server.lease_ended), outside whatever call noticed it.
+(Server.lease_ended), outside whatever call noticed it. A lapse is noticed when something asks for the lease; the
+server asks every few seconds (Server.watch_leases), so it is committed with no screen open too.
 
 A changeset being closed (applied, discarded, reverted) says how far its closure is (Closings): the phase, and while
 its evidence is saved the files and bytes done of how many. The screens' `/live` poll, the list and the review show it,

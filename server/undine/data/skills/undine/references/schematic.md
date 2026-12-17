@@ -36,6 +36,10 @@ y down) to a region; the answer gives the `box` drawn.
 
 ## Build and edit (inside a changeset)
 
+- **Not by writing files into the project.** A `.sch` written into a project library outside the tools goes into the
+  real design within a second, outside any changeset (logged as `import_drawing` by `external`, not undoable). Use
+  the tools below; to write a file, write it into the open changeset's working copy
+  (`<projects root>/.changesets/<project>/<id>/work`).
 - **Placing devices.**
   - `add_instance(lib, cell, symbol, reason, x?, y?, rot?, flip?, params?)` places one symbol. Without x / y it goes
     to free space next to the drawing, so nothing drawn moves.

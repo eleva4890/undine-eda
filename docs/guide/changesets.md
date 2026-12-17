@@ -3,7 +3,9 @@
 Reviewable, revertible changes.
 
 An agent or a person proposes a change by opening a changeset: a git branch of the project, `undine/<project>/<id>`,
-with its own working copy. The real design is untouched until a human applies it.
+with its own working copy. The real design is untouched until a human applies it. A file changed in the project
+itself outside Undine is not in a changeset, and goes into the design at once
+([Files written outside Undine](#a-changeset-is-a-git-branch)).
 
 ```sh
 H='content-type: application/json'; A='X-Undine-Actor: agent:optimizer'
@@ -75,9 +77,17 @@ re-applied after a restart); see `server/undine/store/oplog.py` and `server/undi
   is kept beside them in `git status`, and `git add -A` leaves them alone, also after the last working copy is gone.
   When the projects root is in the project's own repository, Undine also excludes the folder in `.git/info/exclude`
   while a working copy is there.
-- **Its commits.** The working copy is committed onto the branch when the agent's turn or MCP session ends, before the
-  checks run and before it is adopted or discarded (its open layouts saved first). Each commit says the title, who, the
-  turn and the operations since the previous one. The branch is plain git: `git log undine/demo/cs-4ce078`.
+- **Files written outside Undine.** Files changed in a project library outside Undine (in Xschem, by a script, by
+  git) are not a changeset. The server reads a changed schematic into its netlist within about a second and logs it as
+  `import_drawing` by `external`, which cannot be undone in Undine: only git takes it back
+  ([Schematic editor](schematic.md#the-schematic-and-its-netlist)). To have such a change reviewed, open a changeset
+  and write the files into its working copy (`<projects root>/.changesets/<project>/<id>/work`), or make the change
+  with the tools; the working copy is committed onto the branch with the rest.
+- **Its commits.** The working copy is committed onto the branch when the agent's turn or MCP session ends, within a
+  few seconds after an MCP agent's lock lapses (120 s after its last write: `undine call` keeps its session between
+  calls), before the checks run and before it is adopted or discarded (its open layouts saved first). Each commit
+  says the title, who, the turn and the operations since the previous one. The branch is plain git: `git log
+  undine/demo/cs-4ce078`.
 - **In the review** the changeset shows its branch, the base it started from (`from 423b409`, the full commit in the
   tooltip) and its number of commits. The [History panel](history.md) of the preview names the branch and the base and
   leads to the review and to the project's history.

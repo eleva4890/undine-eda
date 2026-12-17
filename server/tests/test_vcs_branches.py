@@ -227,8 +227,9 @@ def test_one_lock_per_repository_reentrant(tmp_path):
 
 def test_snapshot_is_the_working_tree_as_it_is_and_touches_nothing(tmp_path):
     d = project(tmp_path / "p")
-    write(d, "changesets/old.json", "{}")                                   # a record the user committed
+    write(d, "changesets/old.json", "{}")                                   # a record the user committed (-f)
     git(d, "add", "-A")
+    git(d, "add", "-f", "changesets/old.json")
     git(d, "commit", "-qm", "records")
     first = head(d)
     write(d, SCH, edit(INV, *M1_W3))                                        # staged, then edited again
@@ -567,9 +568,8 @@ def test_worktrees_their_commits_and_the_kept_branch(tmp_path):
     assert "libs/l/new/new.sch" in fs and "libs/l/buf/buf.sch" not in fs and "W=3" in show(d, tip, SCH)
     assert not any(f.startswith(("runs/", "changesets/", "llm/", "tapeout/", ".undine/")) for f in fs)
     assert git(d, "log", "-1", "--format=%an|%cn|%s", tip) == "agent:claude|Undine|size M1"
-    # the worktree's index follows its branch: only what is never committed is left (the evidence is ignored)
-    assert git(work, "status", "--porcelain=v1", "--untracked-files=all").splitlines() == \
-        ["?? changesets/cs-1.json"]
+    # the worktree's index follows its branch: what is never committed is left, and ignored (record, evidence)
+    assert git(work, "status", "--porcelain=v1", "--untracked-files=all").splitlines() == []
     assert git(work, "diff", "--cached", "--name-only") == ""
     assert branches.commit_worktree(work, "", "again", "agent:claude") is None
     assert (d / SCH).read_text() == INV and git(d, "status", "--porcelain") == ""      # the project untouched
@@ -1057,9 +1057,9 @@ def test_first_commit_is_the_project_as_it_is_on_an_unborn_branch_only(tmp_path)
     assert git(d, "log", "-1", "--format=%an <%ae>|%cn|%s", sha) == \
         "agent:claude <undine@localhost>|Undine|Project p: its files when Undine set up its repository"
     assert "the changeset records (changesets/)" in git(d, "log", "-1", "--format=%b", sha)
-    # the index is the commit's: `git status` shows nothing but what the tree leaves out and git does not ignore
+    # the index is the commit's, and what the tree leaves out is ignored (the changeset record too)
     assert git(d, "diff", "--cached", "--name-only") == "" and git(d, "diff", "--name-only") == ""
-    assert git(d, "status", "--porcelain", "--untracked-files=all").splitlines() == ["?? changesets/cs-1.json"]
+    assert git(d, "status", "--porcelain", "--untracked-files=all").splitlines() == []
     assert branches.is_clean(d)                                             # an apply is committed now
     assert not list((d / ".git").glob("undine-index-*"))
     assert branches.first_commit(d, "again", "user") is None and head(d) == sha     # HEAD has a commit: nothing
@@ -1088,7 +1088,7 @@ def test_first_commit_keeps_what_the_user_tracks_and_untracks_undine_output(tmp_
     assert "keep.bak" in fs and show(d, sha, "keep.bak") == "tracked although ignored, changed since"
     assert "gone.txt" not in fs and not [f for f in fs if f.startswith(("runs/", "changesets/", "tapeout/", "llm/"))]
     assert git(d, "diff", "--cached", "--name-only") == ""                 # nothing of Undine's staged any more
-    assert git(d, "status", "--porcelain").splitlines() == ["?? changesets/"]
+    assert git(d, "status", "--porcelain").splitlines() == []
     assert branches.is_clean(d)
     git(d, "add", "-f", "runs/j1/status.json", "changesets/cs-1.json")     # staged again: still not the user's changes
     assert branches.is_clean(d)
