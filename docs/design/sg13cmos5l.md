@@ -1,6 +1,6 @@
 # IHP SG13CMOS5L (design)
 
-Status: design, for review.
+Status: Phase 1 implemented. Additional analog devices and a Tiny Tapeout target remain future work.
 
 ## Goal
 
@@ -14,14 +14,18 @@ these checks before choosing a shuttle target. See [issue #57](https://github.co
   SG13CMOS5L has four thin metals and TopMetal1. A shuttle can reserve a layer for power in a separate target.
 - Use IHP-Open-PDK `e73adb40` for SG13CMOS5L. It ships the device symbols, standard cells and KLayout LVS deck.
   Exercise SG13G2 on this revision and on `89d42ee6`. Keep the latter available for existing SG13G2 projects.
-- For a bare PDK name without a pin, prefer installations whose PCells Undine can run. Within that group, prefer tested
-  revisions in profile order, with `e73adb40` first. An explicit id in `project.json` takes precedence over a lock.
-- A tested family revision need not cover both variants. For profile package `1.1.0`, keep the verification record
-  in `pdks/tested.py`. Mark SG13CMOS5L as `verified` only on `e73adb40`. Warn for other or unknown revisions
-  and give them no preference as tested installations. This keeps `89d42ee6` eligible for SG13G2.
+- When opening a project, an explicit versioned id in `project.json` takes precedence over the lock.
+  For an unpinned name, an exact installation id wins. Otherwise prefer runnable PCells, then tested
+  revisions in profile order, starting with `e73adb40`.
+- In profile package `1.1.0`, each `[[pdk]]` entry in `profile.toml` lists its `verified_variants`.
+  Package verification and notes remain in `pdks/tested.py`. Only `e73adb40` is verified for SG13CMOS5L.
+  Other or unknown revisions trigger a warning and receive no preference as tested installations.
+  SG13G2 retains its package-level verification display without a new warning, even on unversioned installs.
+
 - Use KLayout for LVS. Check Magic extraction separately. Matching connectivity does not establish parasitic accuracy.
 
-## Compatibility proposals for review
+<a id="compatibility-proposals-for-review"></a>
+## Compatibility
 
 **KLayout results across all PDKs.** A nonzero DRC exit fails the run, even if a report exists. Reject reports
 with no rule categories unless the profile's `drc_sparse` entry matches the deck and its selected tags. The three
@@ -32,19 +36,15 @@ An empty LVS cross-reference or zero circuit pairs cannot establish a match. Acc
 completed comparison only if the database contains a mismatched circuit pair and the summary has no error.
 Report that comparison as a mismatch. A signal or any other nonzero exit fails the run.
 
-**Locked revisions across all PDKs.** When `project.json` gives only a name, such as `sky130A`, the proposed
-behavior changes both lock formats, including for SKY130 and GF180MCU.
-
-| Lock | Current behavior on main | Proposed behavior |
-| --- | --- | --- |
-| Format 1 | Name-based selection ignores the locked id. | Resolve the matching locked id exactly. |
-| Format 2 | Prefer the pinned commit but allow another installed revision if it is absent. | Require the pinned commit or a unique matching prefix. |
+**Locked revisions across all PDKs.** When `project.json` gives only a name such as `sky130A`, format 1
+requires an exact match for the corresponding locked id. Format 2 requires the pinned commit or a prefix
+that uniquely identifies it.
 
 If the pinned revision is missing, show the locked id (for example, `sky130A@8afc8346a57f`) and open the project
-without a resolved PDK. Installing that revision and rescanning should restore it. Opening and rescanning must
-leave the lock intact. Users can explicitly change the PDK.
+without a resolved PDK. Installing that revision and rescanning restores it. Opening and rescanning leave
+the lock intact. Users can explicitly change the PDK.
 
-**Generated cell names.** Preserve names for SKY130, GF180MCU, unversioned SG13G2 and SG13G2 on `89d42ee6`.
+**Generated cell names.** Preserve names and metadata formats for SKY130, GF180MCU, unversioned SG13G2 and SG13G2 on `89d42ee6`.
 For other versioned SG13G2 installations and for SG13CMOS5L, include the technology and revision in the name
 hash. Existing cells may need regeneration. Undo, redo or replay of unsaved edits can fail if an operation
 expects the old name. Replay may skip that operation.
@@ -76,20 +76,28 @@ expects the old name. Replay may skip that operation.
 - Require KLayout LVS to pair the layout and schematic inverter and extract exactly one `sg13_lv_nmos` and one
   `sg13_lv_pmos`. Open the output connection and require a net mismatch. A tool failure must fail the test.
 
-## Delivery
+In ngspice 47, both transistors had a gate length of 0.13 µm. The NMOS was 1 µm wide and the PMOS 2 µm wide.
+With a 1.2 V supply and a 5 fF load, the output fell monotonically across all 121 samples at each corner.
+The last column uses linear interpolation between 10 mV input steps.
 
-After this note, propose the following pull requests in order.
+| Corner | Vout (Vin = 0 V) | Vout (Vin = 1.2 V) | Vin (Vout = 0.6 V) |
+| --- | ---: | ---: | ---: |
+| `mos_tt` | 1.200 V | 68.45 nV | 0.6183 V |
+| `mos_ss` | 1.200 V | 7.60 nV | 0.6110 V |
+| `mos_ff` | 1.200 V | 558.09 nV | 0.6221 V |
 
-1. KLayout DRC and LVS result handling, including profiles for decks that report only violations.
-2. Revision selection and OSDI isolation in the IHP tests.
-3. The IHP default revision, locked projects and rescanning.
-4. PCell naming and reuse across IHP technologies and revisions.
-5. SG13CMOS5L profile, PCells and inverter regression.
+With KLayout 0.30.12, both the standard cell and the routed inverter passed LVS with zero cell-level DRC
+violations. Cutting the output produced a net mismatch. Adding the narrow Metal1 shape triggered `M1.a`.
 
-## Open questions
+<a id="delivery"></a>
+## Implementation history
 
-Should the revision-specific verification record stay in `tested.py` or move into profile data? Are the proposed
-rules for sparse reports, unavailable pins and PCell names acceptable for existing projects?
+- [#58](https://github.com/kadomoto-lab/undine-eda/pull/58) — Design note
+- [#59](https://github.com/kadomoto-lab/undine-eda/pull/59) — KLayout DRC and LVS results
+- [#61](https://github.com/kadomoto-lab/undine-eda/pull/61) — IHP regression tests and OSDI isolation
+- [#77](https://github.com/kadomoto-lab/undine-eda/pull/77) — Default revision, locks and rescanning
+- [#78](https://github.com/kadomoto-lab/undine-eda/pull/78) — PCell naming and reuse
+- [#84](https://github.com/kadomoto-lab/undine-eda/pull/84) — SG13CMOS5L and inverter verification
 
 ## Not covered (yet)
 
