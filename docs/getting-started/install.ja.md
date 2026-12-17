@@ -16,12 +16,13 @@ docker run -p 127.0.0.1:8700:8700 ghcr.io/kadomoto-lab/undine-eda
 |---|---|
 | Undine | Rust コアを含むサーバーとビルド済みの UI。`main`(`:latest`)またはリリース(`:0.1.0` など)のもの |
 | ツール | OSDI 対応の ngspice 47、KLayout アプリケーション 0.30.12、Magic、Netgen、Xschem、Verilator、sky130 用 PCell 環境(gdsfactory 8) |
-| PDK | SkyWater sky130A([Apache-2.0](https://github.com/google/skywater-pdk/blob/main/LICENSE))。ciel で、Undine がテストしているコミットを `/opt/pdk` に入れています。sky130B と I/O・SRAM ライブラリ(`sky130_fd_io`、`sky130_sram_macros`)は含みません |
+| PDK | SkyWater sky130A([Apache-2.0](https://github.com/google/skywater-pdk/blob/main/LICENSE))。ciel で、Undine がテストしているコミットを `/opt/pdk` に入れています。I/O・SRAM ライブラリ(`sky130_fd_io`、`sky130_sram_macros`)を含むすべてのライブラリが入っています。sky130B は含みません |
 | サンプル | プロジェクト `demo`。ライブラリ `mylib` に[チュートリアル](../tutorials/inverter.md)のインバータ(回路図、シンボル、テストベンチ `tb_inv`、LVS を通るレイアウト)があります |
 | IP | プロジェクト `sky130_ip`。[kadomoto-lab/sky130_ip](https://github.com/kadomoto-lab/sky130_ip)(Apache-2.0)のリリース 0.3.0 を `master` で git clone し、Undine 用に設定したもの(`undine git-setup`。チェンジセットを開けます)です。ライブラリ `sky130_ana_ip` はアナログ 28 セル(OTA、コンパレータ、バンドギャップ、LDO、DAC、発振器など)で、回路図、DRC / LVS を通るレイアウト、テストベンチ、スペックがあります。ライブラリ `sky130_dig_ip` はデジタル 34 セル(RV32I CPU と小さな SoC、APB 周辺回路、FIFO、RAM など)の RTL とテストベンチで、うち 33 セルはレイアウトまで作ってあります。各ライブラリの README に、セルごとの役割と設計の理由があります。実行結果は入っていないので、シミュレーションやチェックは改めて実行されます |
+| SoC の例 | プロジェクト `sky130_soc`。[kadomoto-lab/sky130_soc](https://github.com/kadomoto-lab/sky130_soc)(Apache-2.0)を `master` で git clone し、`sky130_ip` と同じく Undine 用に設定したものです。依存するパッケージ `sky130_ana_ip` と `sky130_dig_ip`(sky130_ip 0.3.0)もインストール済みです(`undine lib sync`。ネットワークは要りません)。これらのパッケージから作った、テープアウトできる状態の 3 つの設計がスペック、テストベンチ、レイアウト、サインオフの記録とともに入っています。ライブラリ `soc_tt_sar` は 8 ビット SAR ADC、ライブラリ `soc_tt_pll` は整数分周 PLL で、どちらも Tiny Tapeout のアナログタイルです。ライブラリ `soc_cf_mcu` は ChipFoundry Caravel のユーザー領域に置く RV32I マイコンです。ライブラリ `soc_tt_bgr` は、例から新しい SoC を始めるプロジェクトのキット(`kit/`)で作ったバンドギャップのタイルです。製造はしていません。何を確かめたかは README にあります。イメージの中ですべてが動くわけではありません(後述) |
 
-プロジェクトはコンテナ内の `/home/undine/undine-projects` にあり、イメージには残りません。もう一度 `docker run` すると、上の 2 つのプロジェクトだけの
-状態から始まります。作業を残すには、コンテナに名前を付け、プロジェクトを名前付きボリュームに置きます(初回の起動で 2 つのプロジェクトがボリュームにコピーされます):
+プロジェクトはコンテナ内の `/home/undine/undine-projects` にあり、イメージには残りません。もう一度 `docker run` すると、上の 3 つのプロジェクトだけの
+状態から始まります。作業を残すには、コンテナに名前を付け、プロジェクトを名前付きボリュームに置きます(初回の起動で 3 つのプロジェクトがボリュームにコピーされます):
 
 ```sh
 docker run --name undine -p 127.0.0.1:8700:8700 -v undine-projects:/home/undine/undine-projects ghcr.io/kadomoto-lab/undine-eda
@@ -32,6 +33,31 @@ docker run --name undine -p 127.0.0.1:8700:8700 -v undine-projects:/home/undine/
 `docker exec undine git clone https://github.com/kadomoto-lab/sky130_ip /home/undine/undine-projects/sky130_ip`。
 続けて `docker exec undine undine git-setup sky130_ip` で Undine のチェンジセット用に設定します。
 以前のイメージから `sky130_ip` が入っているボリュームは、clone はあっても設定がありません(チェンジセットを開くと未設定として断られます)。`docker exec undine undine git-setup sky130_ip` を一度実行してください。
+`sky130_soc` も同じように加え、パッケージを `lib sync` でインストールします:
+`docker exec undine git clone https://github.com/kadomoto-lab/sky130_soc /home/undine/undine-projects/sky130_soc`、
+`docker exec undine undine git-setup sky130_soc`、続けて `docker exec undine undine lib sync sky130_soc`。
+
+!!! note "sky130_soc: イメージの中で動かないもの"
+
+    イメージの中では、設計を開く、シミュレーション(ngspice と、マイコンのテストベンチは Verilator。ファームウェアの `.hex` は
+    コミット済みです)、DRC と LVS、Tiny Tapeout のタイルのサインオフ一式とエクスポート、チェンジセットを開くことができます。イメージにないツールが要る次の手順は動きません:
+
+    - **LibreLane によるハード化**(`run_librelane`。マクロのあるタイルのキットの `prepare` も): LibreLane はイメージに入っておらず、
+      イメージの中からコンテナも起動できません(podman も Docker もありません)。
+    - **Tiny Tapeout のリポジトリとプリチェック**(キットの `repo` と `precheck`。`finish` の最後の手順): `kit/tools/setup_tapeout_deps.sh`
+      が取ってくるテープアウト用の依存物(`TAPEOUT_DEPS`: tt-support-tools、ttsky-analog-template、TT の DRC デッキ用の新しい 2 つ目の
+      sky130A)と podman が要ります。
+    - **Caravel**(`soc_cf_mcu`): エクスポートには `TAPEOUT_DEPS` の caravel_user_project テンプレートが、ラッパーのサインオフには
+      それを作った LibreLane の実行結果が要ります(実行結果は git に入っていません)。cf-precheck と Caravel のブートシミュレーションは
+      ChipFoundry の `mpw_precheck` コンテナで、ゲートレベルシミュレーションと STA のスクリプトは LibreLane のコンテナで動きます。
+    - **マイコンのファームウェア**: 作り直すための RISC-V GCC がありません。
+
+    足りないものは、プロジェクトで `python3 kit/derive.py doctor` を実行すると表示されます。`lib status` は、`sky130_ana_ip` の 8 セルに、パッケージを信頼するまでシミュレーションが
+    拒否する内容(`.control` ブロックやインクルードのパス)があると表示します。これはパッケージ自身のテストベンチで、`sky130_soc` は
+    使っていないので、`sky130_soc` のテストベンチは信頼なしでシミュレーションできます。それでも
+    `sky130_soc` の中でそれらをシミュレーションするときは、自分でパッケージを信頼してください
+    (`docker exec -it undine undine lib trust sky130_soc sky130_ana_ip`。見つかったものを示して確認を求めます。
+    [詳しく](../guide/libraries.ja.md#trusting-a-dependencys-code))。同じテストベンチはプロジェクト `sky130_ip` にもあります。
 
 あとで再開するときは `docker start -a undine` です(ボリュームなしで使った場合、作業は `docker ps -a` に出る停止したコンテナの中に、
 削除するまで残っています)。
@@ -54,7 +80,7 @@ codespace はブラウザ上の VS Code として開き、Undine のソースと
 ポート 8700 で起動し、ブラウザの別タブで開きます。タブが開かないとき(ブラウザがブロックすることがあります)は、VS Code の下のパネルの **ポート**(Ports)タブを開き、
 **Undine (8700)** の地球のアイコン(**ブラウザーで開く**、Open in Browser)をクリックしてください。転送されたポートは既定でプライベートなので、GitHub にサインインした本人しか
 アクセスできません。この設定のまま使ってください。codespace のターミナルでは、上の `docker exec` と同じコマンドラインが使えます。
-codespace は動いている間は計算時間の枠を、停止していてもストレージの枠を使います(イメージは約 3.6 GB)。使い終わったら
+codespace は動いている間は計算時間の枠を、停止していてもストレージの枠を使います(イメージは約 4.3 GB)。使い終わったら
 <https://github.com/codespaces> で削除してください。
 
 <a id="install-from-source"></a>

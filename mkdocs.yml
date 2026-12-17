@@ -121,6 +121,7 @@ plugins:
             "Design: the netlist view": "設計: netlist ビュー"
             "Design: semantic diff and merge": "設計: 意味的な差分とマージ"
             "Design: packages and PDKs": "設計: パッケージと PDK"
+            "Design: IHP SG13CMOS5L": "設計: IHP SG13CMOS5L"
             "Brand and palette": "ブランドとカラーパレット"
             "Licenses": "ライセンス"
 
@@ -191,4 +192,5 @@ nav:
       - "Design: the netlist view": design/netlist.md
       - "Design: semantic diff and merge": design/merge.md
       - "Design: packages and PDKs": design/packages.md
+      - "Design: IHP SG13CMOS5L": design/sg13cmos5l.md
       - Brand and palette: brand.md
