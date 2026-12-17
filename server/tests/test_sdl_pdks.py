@@ -1,4 +1,4 @@
-"""Schematic-driven layout on GF180MCU and IHP SG13: their symbols' devices map to the PDKs' own PCells (lengths as
+"""Schematic-driven layout on GF180MCU and IHP SG13G2: their symbols' devices map to the PDKs' own PCells (lengths as
 SPICE values, the fingers and m as more fingers), multi-finger devices are strapped by the profile's rules into one
 device, and each PDK's decks see one DRC-clean device with the schematic's total width."""
 import json
@@ -75,8 +75,7 @@ def _wait(job):
 @pytest.mark.parametrize("name", list(CASES))
 def test_strapped_devices_are_one_drc_clean_device(name):
     pdks = installed_pdks()
-    from undine.store.project import pick_pdk
-    pdk = pick_pdk({k: p for k, p in pdks.items() if p.name == name and pcell.available(p)}, name)
+    pdk = next((p for p in pdks.values() if p.name == name and pcell.available(p)), None)
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name}, its PCell environment or KLayout is not installed")
     root = Path(tempfile.mkdtemp())
