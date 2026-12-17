@@ -1,4 +1,5 @@
 """Shuttle target checks (Tiny Tapeout SKY130 analog, wafer.space GF180MCU, ChipFoundry Caravel) and the submission bundle."""
+import io
 import json
 import shutil
 import sys
@@ -560,6 +561,144 @@ def test_export_api_takes_pin_lists_and_refuses_bad_params_with_400(monkeypatch)
     y = (srv.project("p").path / r.json()["dir"] / "info.yaml").read_text()
     assert 'ui[0]: "start"' in y and 'uo[3]: "lock"' in y and "clock_hz:     12000000" in y
     shutil.rmtree(root)
+
+
+def test_export_bundle_goes_into_the_folder_out_dir_names():
+    """A scratch copy of a tile with the same top_module: its bundles go into a folder of their own under tapeout/."""
+    root = Path(tempfile.mkdtemp())
+    r = tapeout.export_bundle(root, tile(), "lib", "mycell", PDK, "tt-sky130-analog", {**P, "out_dir": "scratch/sar"})
+    assert r["dir"].startswith("tapeout/scratch/sar/tt_um_demo-"), r["dir"]
+    assert (root / r["dir"] / "gds" / "tt_um_demo.gds").is_file()
+    assert (root / "tapeout" / "scratch" / "sar" / r["zip"]).is_file()
+    assert json.loads((root / r["dir"] / "report.json").read_text())["params"]["out_dir"] == "scratch/sar"
+    d = tapeout.export_bundle(root, tile(), "lib", "mycell", PDK, "tt-sky130-analog", {**P, "out_dir": " "})["dir"]
+    assert d.startswith("tapeout/tt-sky130-analog/tt_um_demo-"), d                   # blank: the target's folder
+    outside = root.parent / f"{root.name}-outside"
+    for bad in (f"../../{outside.name}", "/tmp/x", ".hidden", "a//b", "a/../../b", "a/-x", "a b"):
+        with pytest.raises(ValueError, match="out_dir"):
+            tapeout.export_bundle(root, tile(), "lib", "mycell", PDK, "tt-sky130-analog", {**P, "out_dir": bad})
+    assert not outside.exists() and sorted(x.name for x in (root / "tapeout").iterdir()) == ["scratch", "tt-sky130-analog"]
+    shutil.rmtree(root)
+
+
+def test_export_api_takes_out_dir_and_serves_the_zip_from_it(monkeypatch):
+    from fastapi.testclient import TestClient
+    from undine.server.api import Server, create_app
+    from undine.store.project import Project
+    monkeypatch.setattr(Project, "pdk", property(lambda self: PDK))
+    root = Path(tempfile.mkdtemp())
+    srv = Server(root / "projects", {}, [])
+    srv.store.create("p").create_library("l")
+    tile().write(str(root / "t.gds"))
+    srv.db("p", "l").import_oas(root / "t.gds")
+    c = TestClient(create_app(srv, None))
+    url = "/api/p/p/l/l/tapeout/mycell/export"
+    r = c.post(url, json={"target": "tt-sky130-analog", "params": {**P, "out_dir": "scratch"}}).json()
+    assert r["dir"].startswith("tapeout/scratch/tt_um_demo-"), r
+    got = c.get(f"/api/p/p/tapeout/download/scratch/{r['zip']}")
+    assert got.status_code == 200 and "gds/tt_um_demo.gds" in " ".join(zipfile.ZipFile(io.BytesIO(got.content)).namelist())
+    r2 = c.post(url, json={"target": "tt-sky130-analog", "params": {**P, "top_module": "tt_um_real"}}).json()
+    assert r2["dir"].startswith("tapeout/tt-sky130-analog/tt_um_real-"), r2         # the target's folder, as before
+    assert c.get(f"/api/p/p/tapeout/download/tt-sky130-analog/{r2['zip']}").status_code == 200
+    assert c.get(f"/api/p/p/tapeout/download/tt-sky130-analog/{r['zip']}").status_code == 404
+    assert c.post(url, json={"target": "tt-sky130-analog", "params": {**P, "out_dir": "../x"}}).status_code == 400
+    for no in ("false", "0", ""):                                  # allow_fail as text: only a yes lets a failing check by
+        assert c.post(url, json={"target": "tt-sky130-analog", "params": {**P, "tiles": "2x2", "allow_fail": no}}
+                      ).status_code == 400, no
+    for bad in (r["zip"], f"scratch/..%2F..%2Fproject.json", "scratch/x.txt", f".x/{r['zip']}"):
+        assert c.get(f"/api/p/p/tapeout/download/{bad}").status_code == 404, bad
+    shutil.rmtree(root)
+
+
+def _tool(ctx, name, **a):
+    from undine.agents import agent_tools as T
+    res, err = T.call(ctx, name, a, None)
+    return res, err
+
+
+def test_the_agent_tools_check_and_export_a_changesets_working_copy(monkeypatch):
+    """tapeout_check, tapeout_suite and tapeout_export work on the working copy of the agent's changeset."""
+    import test_layout_drawing as D
+    from undine.store.project import Project
+    monkeypatch.setattr(Project, "pdk", property(lambda self: PDK))
+    root, srv, ctx = D._server(PDK)
+    try:
+        tile().write(str(root / "t.gds"))
+        D._call(ctx, "import_layout", lib="l", path=str(root / "t.gds"))
+        work = ctx.work
+        assert work.startswith("p~cs-")
+        res, err = _tool(ctx, "tapeout_check", lib="l", cell="mycell", target="tt-sky130-analog", params=P)
+        out = json.loads(res)
+        assert not err and out["counts"].get("fail") is None and {c["id"] for c in out["checks"]} >= {"tt_boundary", "tt_pins"}, res
+        res, err = _tool(ctx, "tapeout_check", lib="l", cell="mycell", target="tt-sky130-analog",
+                         params={**P, "top_module": "tt_um_demo", "tiles": "2x2"})
+        assert not err and json.loads(res)["counts"]["fail"], res
+        assert "target is one of" in _tool(ctx, "tapeout_check", lib="l", cell="mycell", target="tt")[0]
+        res, err = _tool(ctx, "tapeout_export", lib="l", cell="mycell", target="tt-sky130-analog",
+                         params={**P, "tiles": "2x2"})
+        assert err and "not exporting: failing checks" in res, res
+        res, err = _tool(ctx, "tapeout_export", lib="l", cell="mycell", target="tt-sky130-analog",
+                         params={**P, "tiles": "2x2", "allow_fail": "false"})       # text from a client: still a no
+        assert err and "not exporting: failing checks" in res, res
+        # a verifier checks the agent's changeset with changeset=
+        from undine.agents import agent_tools as T
+        other = T.ToolCtx(srv, "p", actor="agent:v")
+        res, err = _tool(other, "tapeout_check", lib="l", cell="mycell", target="tt-sky130-analog", params=P,
+                         changeset=ctx.changeset)
+        out = json.loads(res)
+        assert not err and out["changeset"] == ctx.changeset and out["counts"]["pass"] and "fail" not in out["counts"], res
+        res, err = _tool(ctx, "tapeout_export", lib="l", cell="mycell", target="tt-sky130-analog",
+                         params={**P, "out_dir": "scratch"})
+        out = json.loads(res)
+        assert not err and out["dir"].startswith("tapeout/scratch/tt_um_demo-"), res
+        assert Path(out["path"]) == srv.project(work).path / out["dir"] and Path(out["path"], "report.json").is_file()
+        assert out["download"] == f"/api/p/{work}/tapeout/download/scratch/{out['zip']}" and "changeset" in out["note"]
+        assert not (srv.project("p").path / "tapeout").exists()           # the real project has no bundle
+
+        # the suite: started on the working copy, waited for, each row's result
+        class Job:
+            def __init__(self):
+                self.n = 0
+
+            def status(self):
+                self.n += 1
+                return {"state": "running"} if self.n < 2 else \
+                    {"state": "done", "summary": {"total": 2, "categories": [{"name": "m1.1", "count": 2, "x": 1}]}}
+        started = []
+        monkeypatch.setattr(srv, "start_suite", lambda *a: started.append(a) or [
+            {"name": "KLayout mr", "job": "drc-1", "kind": "drc", "tool": "klayout", "reused": False},
+            {"name": "LVS", "error": "no schematic l/mycell"}])
+        job = Job()
+        monkeypatch.setattr(srv.jobs, "get", lambda path, jid: job)
+        res, err = _tool(ctx, "tapeout_suite", lib="l", cell="mycell", target="tt-sky130-analog")
+        out = json.loads(res)
+        assert not err and started == [(work, "l", "mycell", "tt-sky130-analog", True)], res
+        assert out["jobs"] == [{"name": "KLayout mr", "kind": "drc", "tool": "klayout", "job": "drc-1", "reused": False,
+                                "state": "done", "passed": False,
+                                "summary": {"total": 2, "categories": [{"name": "m1.1", "count": 2}]}},
+                               {"name": "LVS", "error": "no schematic l/mycell"}] and out["signed_off"] is False, res
+        _tool(ctx, "tapeout_suite", lib="l", cell="mycell", reuse=False)
+        assert started[-1] == (work, "l", "mycell", None, False)
+
+        # still running after the wait: named, with how to wait for it
+        monkeypatch.setattr(T, "WAIT_S", 0)
+        job.n = -10**6
+        out = json.loads(_tool(ctx, "tapeout_suite", lib="l", cell="mycell")[0])
+        assert out["jobs"][0]["state"] == "running" and out["signed_off"] is False, out
+        assert "still running: drc-1" in out["note"] and "wait_for job:<id>" in out["note"], out
+
+        # once a person applied the changeset, its working copy is gone: the session's tools run on the project
+        assert ctx.cs.apply("p", ctx.changeset, "user")["status"] == "applied"
+        res, err = _tool(ctx, "tapeout_export", lib="l", cell="mycell", target="tt-sky130-analog", params=P)
+        out = json.loads(res)
+        assert not err and Path(out["path"]) == srv.project("p").path / out["dir"], res
+        assert out["download"].startswith("/api/p/p/tapeout/download/tt-sky130-analog/") and "applied" in out["note"], res
+        res, err = _tool(ctx, "tapeout_check", lib="l", cell="mycell", target="tt-sky130-analog", params=P)
+        assert not err and "applied" in json.loads(res)["note"], res
+        _tool(ctx, "tapeout_suite", lib="l", cell="mycell")
+        assert started[-1] == ("p", "l", "mycell", None, True)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 if __name__ == "__main__":

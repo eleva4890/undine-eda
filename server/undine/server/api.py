@@ -1131,6 +1131,99 @@ class Server:
                             summary=prev.get("summary"), passed=_passed(prev))
         return out
 
+    def tapeout_golden(self, params: dict) -> Path | None:
+        """A reference layout a target compares with (ChipFoundry: Caravel's empty wrapper), from a directory the server
+        may read (--import-root)."""
+        raw = str(params.get("golden_gds") or "").strip()
+        if not raw:
+            return None
+        src = Path(raw).expanduser().resolve()
+        if not any(src.is_relative_to(r) for r in self.import_roots):
+            raise PermissionError(f"{src} is outside the allowed directories")
+        if not src.is_file():
+            raise KeyError(f"no file {src}")
+        return src
+
+    def server_path(self, raw: str, what: str, directory: bool = False) -> Path:
+        """A path a request names on the server, in a directory the server may read (--import-root)."""
+        src = Path(raw).expanduser().resolve()
+        if not any(src.is_relative_to(r) for r in self.import_roots):
+            raise PermissionError(f"{src} is outside the allowed directories")
+        if not (src.is_dir() if directory else src.is_file()):
+            raise KeyError(f"no {'directory' if directory else 'file'} {src} ({what})")
+        return src
+
+    def caravel_tree(self, project: str, lib: str, cell: str, params: dict) -> dict | None:
+        """The repository tree a ChipFoundry export writes (checks/caravel.py), when `template` names a
+        caravel_user_project checkout: the wrapper's LibreLane run (`run`, else the newest finished one of lib/cell),
+        user_defines.v and the directories of your own tests (`dv`, separated by commas)."""
+        raw = str(params.get("template") or "").strip()
+        if not raw:
+            return None
+        template = self.server_path(raw, "template: a caravel_user_project checkout", directory=True)
+        if not (template / "openlane" / "user_project_wrapper").is_dir():
+            raise ValueError(f"{template} is no caravel_user_project checkout (no openlane/user_project_wrapper)")
+        run = self.cell_run(project, lib, cell, str(params.get("run") or "").strip() or None)
+        if run is None:
+            raise ValueError(f"the repository tree takes the views from the LibreLane run of {lib}/{cell}, and it has "
+                             "no finished run: run its flow, or export without template")
+        ud = str(params.get("user_defines") or "").strip()
+        dv = params.get("dv") or []
+        dv = [x.strip() for x in dv.split(",")] if isinstance(dv, str) else [str(x) for x in dv]
+        return {"template": template, "run": run, "project_path": self.project(project).path,
+                "user_defines": self.server_path(ud, "user_defines") if ud else None,
+                "dv": [self.server_path(x, "dv", directory=True) for x in dv if x]}
+
+    def tapeout_checks(self, project: str, lib: str, cell: str, target: str, params: dict) -> list[dict]:
+        """A target's layout checks of a cell (tapeout.run_checks); a changeset's working copy too (`<project>~<id>`)."""
+        prj = self.project(project)
+        db = self.db(project, lib)
+        golden = self.tapeout_golden(params)
+        with db.lock:
+            return tapeout.run_checks(db.layout, cell, prj.pdk, target, params, golden)
+
+    def start_suite(self, project: str, lib: str, cell: str, target: str | None = None, reuse: bool = True) -> list[dict]:
+        """Starts the sign-off checks together (suite). With `reuse`, a check that already ran on the design as it is
+        now (same inputs: design, PDK, deck, tools, options) keeps that job instead of running again. One row per check:
+        its job, or why it did not start (a trust refusal with the code and params of the 403 the API answers)."""
+        started: list[dict] = []
+        for name, run in self.suite(project, lib, cell, target):
+            try:
+                if isinstance(run, Exception):
+                    raise run
+                j = self.reusable(project, run.inputs) if reuse else None
+                reused = j is not None
+                j = j or run.launch()
+                started.append({"name": name, "job": j.id, "kind": run.kind, "tool": run.tool, "reused": reused})
+            except trust.UntrustedContent as e:     # LVS of an untrusted dependency: as the 403 would say it
+                err = _err(e)
+                started.append({"name": name, "error": str(e), "code": err.code, "params": dict(err.extra)})
+            except Exception as e:
+                started.append({"name": name, "error": str(e).strip("'\"")})
+        return started
+
+    def tapeout_export(self, project: str, lib: str, cell: str, target: str, params: dict) -> dict:
+        """Writes the target's bundle of a cell (tapeout.export_bundle) into <project>/tapeout/, refused while a layout
+        check fails (unless allow_fail); a changeset's working copy writes into its own folder."""
+        prj = self.project(project)
+        db = self.db(project, lib)
+        golden = self.tapeout_golden(params)
+        tree = self.caravel_tree(project, lib, cell, params) if target == "chipfoundry-caravel" else None
+        with db.lock:
+            failing = [c["title"] + (f" ({c['detail']})" if c.get("detail") else "")
+                       for c in tapeout.run_checks(db.layout, cell, prj.pdk, target, params, golden) if c["status"] == "fail"]
+            allow = params.get("allow_fail")
+            if isinstance(allow, str):                  # "false" from a client that sends text is not a yes
+                allow = allow.strip().lower() in ("true", "1", "yes")
+            if failing and not allow:
+                raise ValueError("not exporting: failing checks: " + "; ".join(failing))
+            res = tapeout.export_bundle(prj.path, db.layout, lib, cell, prj.pdk, target, params,
+                                        llm_context.revision(self, project, lib, cell),
+                                        {"layout": provenance.layout_entry(db, lib, cell),
+                                         "signoff": self.signoff(project, lib, cell, target)}, golden,
+                                        vendor=lambda d: vendor.vendor(prj, d, offline=True), caravel_tree=tree)
+        return {k: v for k, v in res.items() if k != "report"} | {"target": target}
+
     def _signoff_jobs(self, path: Path, lib: str, cell: str, checks: list) -> list[tuple[dict | None, dict | None]]:
         """For each sign-off check ((item, run) of signoff): (the newest job on exactly its inputs, the newest job of
         that check of lib/cell), as full statuses or None, in one pass over the project's runs, newest first (Jobs._scan
@@ -4499,49 +4592,6 @@ def create_app(srv: Server, static_dir: Path | None) -> FastAPI:
 
     # ------------------------------------------------------------------ shuttle targets (tapeout)
 
-    def _golden(params: dict) -> Path | None:
-        """A reference layout a target compares with (ChipFoundry: Caravel's empty wrapper), from a directory the server
-        may read (--import-root)."""
-        raw = str(params.get("golden_gds") or "").strip()
-        if not raw:
-            return None
-        src = Path(raw).expanduser().resolve()
-        if not any(src.is_relative_to(r) for r in srv.import_roots):
-            raise PermissionError(f"{src} is outside the allowed directories")
-        if not src.is_file():
-            raise KeyError(f"no file {src}")
-        return src
-
-    def _server_path(raw: str, what: str, directory: bool = False) -> Path:
-        """A path a request names on the server, in a directory the server may read (--import-root)."""
-        src = Path(raw).expanduser().resolve()
-        if not any(src.is_relative_to(r) for r in srv.import_roots):
-            raise PermissionError(f"{src} is outside the allowed directories")
-        if not (src.is_dir() if directory else src.is_file()):
-            raise KeyError(f"no {'directory' if directory else 'file'} {src} ({what})")
-        return src
-
-    def _caravel_tree(prj, lib: str, cell: str, params: dict) -> dict | None:
-        """The repository tree a ChipFoundry export writes (checks/caravel.py), when `template` names a
-        caravel_user_project checkout: the wrapper's LibreLane run (`run`, else the newest finished one of lib/cell),
-        user_defines.v and the directories of your own tests (`dv`, separated by commas)."""
-        raw = str(params.get("template") or "").strip()
-        if not raw:
-            return None
-        template = _server_path(raw, "template: a caravel_user_project checkout", directory=True)
-        if not (template / "openlane" / "user_project_wrapper").is_dir():
-            raise ValueError(f"{template} is no caravel_user_project checkout (no openlane/user_project_wrapper)")
-        run = srv.cell_run(prj.path.name, lib, cell, str(params.get("run") or "").strip() or None)
-        if run is None:
-            raise ValueError(f"the repository tree takes the views from the LibreLane run of {lib}/{cell}, and it has "
-                             "no finished run: run its flow, or export without template")
-        ud = str(params.get("user_defines") or "").strip()
-        dv = params.get("dv") or []
-        dv = [x.strip() for x in dv.split(",")] if isinstance(dv, str) else [str(x) for x in dv]
-        return {"template": template, "run": run, "project_path": prj.path,
-                "user_defines": _server_path(ud, "user_defines") if ud else None,
-                "dv": [_server_path(x, "dv", directory=True) for x in dv if x]}
-
     @app.get("/api/tapeout/targets")
     def tapeout_targets():
         return tapeout.targets()
@@ -4549,11 +4599,7 @@ def create_app(srv: Server, static_dir: Path | None) -> FastAPI:
     @app.post("/api/p/{project}/l/{lib}/tapeout/{cell}/check")
     def tapeout_check(project: str, lib: str, cell: str, req: TapeoutReq):
         try:
-            prj = srv.project(project)
-            db = srv.db(project, lib)
-            golden = _golden(req.params)
-            with db.lock:
-                return {"checks": tapeout.run_checks(db.layout, cell, prj.pdk, req.target, req.params, golden)}
+            return {"checks": srv.tapeout_checks(project, lib, cell, req.target, req.params)}
         except Exception as e:
             raise _err(e)
 
@@ -4582,21 +4628,7 @@ def create_app(srv: Server, static_dir: Path | None) -> FastAPI:
         the design as it is now (same inputs: design, PDK, deck, tools, options) keeps that job instead of running again."""
         try:
             req = req or SuiteReq()
-            started: list[dict] = []
-            for name, run in srv.suite(project, lib, cell, req.target):
-                try:
-                    if isinstance(run, Exception):
-                        raise run
-                    j = srv.reusable(project, run.inputs) if req.reuse else None
-                    reused = j is not None
-                    j = j or run.launch()
-                    started.append({"name": name, "job": j.id, "kind": run.kind, "tool": run.tool, "reused": reused})
-                except trust.UntrustedContent as e:     # LVS of an untrusted dependency: as the 403 would say it
-                    err = _err(e)
-                    started.append({"name": name, "error": str(e), "code": err.code, "params": dict(err.extra)})
-                except Exception as e:
-                    started.append({"name": name, "error": str(e).strip("'\"")})
-            return {"jobs": started}
+            return {"jobs": srv.start_suite(project, lib, cell, req.target, req.reuse)}
         except Exception as e:
             raise _err(e)
 
@@ -4612,30 +4644,22 @@ def create_app(srv: Server, static_dir: Path | None) -> FastAPI:
     @app.post("/api/p/{project}/l/{lib}/tapeout/{cell}/export")
     def tapeout_export(project: str, lib: str, cell: str, req: TapeoutReq):
         try:
-            prj = srv.project(project)
-            db = srv.db(project, lib)
-            golden = _golden(req.params)
-            tree = _caravel_tree(prj, lib, cell, req.params) if req.target == "chipfoundry-caravel" else None
-            with db.lock:
-                failing = [c["title"] + (f" ({c['detail']})" if c.get("detail") else "") for c in tapeout.run_checks(db.layout, cell, prj.pdk, req.target, req.params, golden) if c["status"] == "fail"]
-                if failing and not req.params.get("allow_fail"):
-                    raise ValueError("not exporting: failing checks: " + "; ".join(failing))
-                res = tapeout.export_bundle(prj.path, db.layout, lib, cell, prj.pdk, req.target, req.params,
-                                            llm_context.revision(srv, project, lib, cell),
-                                            {"layout": provenance.layout_entry(db, lib, cell),
-                                             "signoff": srv.signoff(project, lib, cell, req.target)}, golden,
-                                            vendor=lambda d: vendor.vendor(prj, d, offline=True), caravel_tree=tree)
-            return {k: v for k, v in res.items() if k != "report"} | {"target": req.target}
+            return srv.tapeout_export(project, lib, cell, req.target, req.params)
         except Exception as e:
             raise _err(e)
 
-    @app.get("/api/p/{project}/tapeout/download/{target}/{name}")
-    def tapeout_download(project: str, target: str, name: str):
+    @app.get("/api/p/{project}/tapeout/download/{path:path}")
+    def tapeout_download(project: str, path: str):
+        """A bundle's zip by its path under <project>/tapeout/: <target>/<name>.zip, or <out_dir>/<name>.zip for an
+        export that named its folder (out_dir)."""
         try:
-            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.zip", name) or target not in tapeout.TARGETS:
+            *folder, name = path.split("/")
+            if not folder or not re.fullmatch(r"[A-Za-z0-9_$.-]+\.zip", name) or \
+                    not all(re.fullmatch(r"[A-Za-z0-9_$][A-Za-z0-9_$.-]*", x) for x in folder):
                 raise KeyError("bad name")
-            f = srv.project(project).path / "tapeout" / target / name
-            if not f.is_file():
+            base = (srv.project(project).path / "tapeout").resolve()
+            f = (base / path).resolve()
+            if not f.is_relative_to(base) or not f.is_file():
                 raise KeyError("no such bundle")
             return FileResponse(f, media_type="application/zip", filename=name)
         except Exception as e:

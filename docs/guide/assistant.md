@@ -99,7 +99,7 @@ reviews and applies it. Layout tools (coordinates in µm, snapped to 5 nm): `get
 `query_shapes`, `sync_layout` (create the layout view; swap in the PCell that matches changed schematic parameters, in
 place; place missing devices, a PDK standard cell such as `sky130_fd_sc_hd__inv_1` from the PDK's GDS), `place_pcell`,
 `place_array`, `add_box`, `add_path`, `add_label`, `move_instance`, `swap_instances`, `delete_instances`, `delete_shapes`,
-`delete_unused_cells`, `delete_cell`, `restore_changeset`, and for assembling a block, `create_library`, `place_cell` and `import_layout` (below), and for a Tiny Tapeout tile `tt_frame`, `tt_connect_pin`, `tt_power`, `tt_tie_row`, `tt_antenna_diode`, `tt_floorplan` and `tt_connectivity` ([Assembling a tile](tapeout.md#assembling-a-tile)). Drawing on the PDK's stack (sky130, GF180MCU and IHP SG13G2; taps and rings on sky130): `route` (a wire on one layer between two ends,
+`delete_unused_cells`, `delete_cell`, `restore_changeset`, and for assembling a block, `create_library`, `place_cell` and `import_layout` (below), and for a Tiny Tapeout tile `tt_frame`, `tt_connect_pin`, `tt_power`, `tt_tie_row`, `tt_antenna_diode`, `tt_floorplan` and `tt_connectivity` ([Assembling a tile](tapeout.md#assembling-a-tile)), and for a shuttle target `tapeout_check` (its layout checks), `tapeout_suite` (the sign-off suite, waiting like `run_checks`) and `tapeout_export` (the bundle), on the working copy when a changeset is open ([Tapeout](tapeout.md#from-an-agent)). Drawing on the PDK's stack (sky130, GF180MCU and IHP SG13G2; taps and rings on sky130): `route` (a wire on one layer between two ends,
 points, device terminals such as `"XMS:S"` (or one piece's, `"child@x,y:S"`) or nets by name, with via stacks where
 an end is on another layer; the first way, straight, L, Z or round what is in the way, that touches no other net and
 keeps the spacings, never poly over a diffusion; every point and bend on the 5 nm grid; a via's pads laid along the
@@ -343,7 +343,7 @@ is terminated, then killed.
 **Across a server restart** (to deploy a change) runs go on: ngspice keeps running, the next server takes each run up
 (its slot, its time limit, `cancel_job`, its results as usual) and starts the queued ones in their order, so
 `wait_for` and `run_simulation(job=...)` simply go on working with the same job id. A call that waits (`wait_for`,
-`run_simulation`, `check_specs`, `run_checks`, `extract_parasitics`) answers at once when the server is asked to stop
+`run_simulation`, `check_specs`, `run_checks`, `tapeout_suite`, `extract_parasitics`) answers at once when the server is asked to stop
 (`"stopping": true` in `wait_for`'s answer): wait again a few seconds later. The agent's session and its changeset
 carry over too ([Restarting the server](../reference/cli.md#restarting-the-server)). Only a simulation that no server
 can finish (its ngspice killed or crashed, the machine restarted) is `interrupted`, with why: run it again. Other runs
@@ -467,8 +467,8 @@ Without `agent`, every call of the connection shares one changeset. In the shell
 
 An agent that verifies another's work (a reviewer, a second opinion) reads and checks that changeset without becoming
 its writer: the read and check tools take `changeset: cs-...` (`get_layout_info`, `get_device_geometry`,
-`render_layout`, `get_drc_report`, `get_lvs_report`, `run_checks`, `check_specs`, `extract_parasitics`,
-`get_parasitics`, `run_simulation`, `wait_for` and the other reads).
+`render_layout`, `get_drc_report`, `get_lvs_report`, `run_checks`, `tapeout_check`, `tapeout_suite`, `check_specs`,
+`extract_parasitics`, `get_parasitics`, `run_simulation`, `wait_for` and the other reads).
 
 - The call works on that changeset's working copy. It takes no write lock, and your own changeset (if you have one)
   stays yours: no `open_changeset id=...` is needed. It reads even if your session opened that changeset earlier;

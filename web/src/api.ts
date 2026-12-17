@@ -1294,7 +1294,9 @@ export const api = {
   tapeoutExport: (p: string, l: string, c: string, target: string, params: Record<string, string>) =>
     req<{ dir: string; zip: string; files: string[]; target: string; checks: { id: string; title: string; status: string; detail: string }[] }>(
       `${L(p, l)}/tapeout/${enc(c)}/export`, { target, params }),
-  tapeoutDownloadUrl: (p: string, target: string, zip: string) => `${P(p)}/tapeout/download/${enc(target)}/${enc(zip)}`,
+  // dir: the export's "dir" (tapeout/<target or out_dir>/<bundle>); the zip lies beside the bundle's folder
+  tapeoutDownloadUrl: (p: string, dir: string, zip: string) =>
+    `${P(p)}/tapeout/download/${dir.split("/").slice(1, -1).map(enc).join("/")}/${enc(zip)}`,
 
   pcells: (p: string) => req<{ available: boolean; pcells: PcellDecl[]; reason?: string }>(`${P(p)}/pcells`),
   placePcell: (p: string, l: string, c: string, pcell: string, params: Record<string, unknown>, x: number, y: number) =>

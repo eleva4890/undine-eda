@@ -35,16 +35,21 @@ origin at its lower left corner.
    operation: if it fails the answer says so and the layout part stays drawn).
 10. Check: `tt_connectivity(lib, cell)` (metal only: supplies on their stripes, no signal on a stripe, no two pins
     shorted, each schematic net one metal net; `tied: ["uo_out[0]", "xsar.VREFN"]` for labels tied to a supply or to
-    each other by design), then `run_checks` and the sign-off suite with the target
-    `tt-sky130-analog` (TT checks including `tt_metal`, KLayout and Magic DRC, Magic antenna, KLayout and Netgen
-    LVS). `tt_metal` has no `tied`: a label on a stripe's net or two top labels on one net only warn there; a supply
-    off its stripe, a VGND-VDPWR short or a top label on no metal fail.
-11. Export (`POST /api/p/{project}/l/{lib}/tapeout/{cell}/export`, target `tt-sky130-analog`, after the changeset is
-    applied): `params` has `top_module` (`tt_um_<name>`: the GDS's top cell, the files and info.yaml), `tiles`,
-    `title`, `author`, `description`, the pin descriptions, and `docs`: the library's datasheet (`libs/<lib>/info.md`,
-    with the sections How it works, How to test, External hardware) for the bundle's `docs/info.md`, instead of a
-    page to complete; the images it links below its folder go along. A `tt_docs` warning names a missing section or
-    image.
+    each other by design), then `run_checks`, then `tapeout_check(lib, cell, target: tt-sky130-analog, params)`
+    (the TT layout checks, including `tt_metal`) and `tapeout_suite(lib, cell, target: tt-sky130-analog)` (KLayout
+    and Magic DRC, Magic antenna, KLayout and Netgen LVS; it waits like `run_checks`, `reuse` keeps the jobs that ran
+    on the same design). Both run in your working copy. `tt_metal` has no `tied`: a label on a stripe's net or two
+    top labels on one net only warn there; a supply off its stripe, a VGND-VDPWR short or a top label on no metal
+    fail.
+11. Export with `tapeout_export(lib, cell, target: tt-sky130-analog, params)` after the changeset is applied (a
+    bundle exported from the working copy goes when the changeset closes; once it is applied, the tool runs on the
+    project): `params` has `top_module`
+    (`tt_um_<name>`: the GDS's top cell, the files and info.yaml), `tiles`, `title`, `author`, `description`, the
+    pin descriptions, and `docs`: the library's datasheet (`libs/<lib>/info.md`, with the sections How it works, How
+    to test, External hardware) for the bundle's `docs/info.md`, instead of a page to complete; the images it links
+    below its folder go along. A `tt_docs` warning names a missing section or image. `out_dir` puts the bundle in
+    `tapeout/<out_dir>/` instead of `tapeout/tt-sky130-analog/` (a scratch tile with the same `top_module`). The
+    same three are HTTP routes: `POST /api/p/{project}/l/{lib}/tapeout/{cell}/check`, `/suite` and `/export`.
 
 ## Not covered
 

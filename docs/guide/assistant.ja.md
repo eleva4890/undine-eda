@@ -91,7 +91,7 @@ echo 'ANTHROPIC_API_KEY=sk-ant-...' >> ~/.undine/env      # optional: UNDINE_LLM
 (座標は µm、5 nm にスナップ): `get_layout_info`、`get_device_geometry`、`query_shapes`、`sync_layout`(レイアウトビューを作る。回路図の
 パラメータ変更に合う PCell に、その場で差し替える。足りないデバイスを置き、`sky130_fd_sc_hd__inv_1` のような PDK の標準セルは PDK の GDS
 から取る)、`place_pcell`、`place_array`、`add_box`、`add_path`、`add_label`、`move_instance`、`swap_instances`、`delete_instances`、
-`delete_shapes`、`delete_unused_cells`、`delete_cell`、`restore_changeset`、ブロックを組み立てる `create_library`、`place_cell`、`import_layout`(後述)、Tiny Tapeout のタイルを組み立てる `tt_frame`、`tt_connect_pin`、`tt_power`、`tt_tie_row`、`tt_antenna_diode`、`tt_floorplan`、`tt_connectivity`([タイルを組み立てる](tapeout.ja.md#assembling-a-tile))。
+`delete_shapes`、`delete_unused_cells`、`delete_cell`、`restore_changeset`、ブロックを組み立てる `create_library`、`place_cell`、`import_layout`(後述)、Tiny Tapeout のタイルを組み立てる `tt_frame`、`tt_connect_pin`、`tt_power`、`tt_tie_row`、`tt_antenna_diode`、`tt_floorplan`、`tt_connectivity`([タイルを組み立てる](tapeout.ja.md#assembling-a-tile))、シャトルのターゲット向けの `tapeout_check`(レイアウトチェック)、`tapeout_suite`(サインオフ一式。`run_checks` と同じく待ちます)、`tapeout_export`(バンドル)。changeset を開いていれば作業コピーで動きます([テープアウト](tapeout.ja.md#from-an-agent))。
 PDK のレイヤースタック上に描くツール(sky130、GF180MCU、IHP SG13G2。タップとリングは sky130 のみ): `route`(1 層の配線を 2 つの端の間に引く。端は点、`"XMS:S"` のようなデバイス端子(1 つの部品のものは `"child@x,y:S"`)、
 名前で指したネット。端が別の層にあればビアスタックでつなぐ。直線、L 字、Z 字、行く手にあるものを回り込む道のうち、ほかのネットに触れず
 スペースを守る最初のもの。ポリを拡散の上には通さない。点と曲がり角はすべて 5 nm グリッドに乗る。ビアのパッドは出ていく向きに沿わせ、
@@ -302,7 +302,7 @@ add、update、remove で、`reason` 付き)はエージェントの changeset �
 
 **サーバーを再起動しても**(変更を反映するため)実行は続きます。ngspice は走り続け、次のサーバーがそれぞれの実行を引き継ぎ(枠、
 時間の上限、`cancel_job`、結果の受け取りはいつもどおり)、待っていた実行を順番どおりに始めます。`wait_for` や `run_simulation(job=...)`
-は同じジョブ ID のまま使い続けられます。待つ呼び出し(`wait_for`、`run_simulation`、`check_specs`、`run_checks`、
+は同じジョブ ID のまま使い続けられます。待つ呼び出し(`wait_for`、`run_simulation`、`check_specs`、`run_checks`、`tapeout_suite`、
 `extract_parasitics`)は、サーバーに停止が求められるとすぐに答えます(`wait_for` の答えには `"stopping": true`)。数秒後にもう一度
 待ってください。エージェントのセッションと変更セットも引き継がれます([サーバーの再起動](../reference/cli.ja.md#restarting-the-server))。
 どのサーバーも終わらせられないシミュレーション(ngspice が強制終了された、異常終了した、マシンが再起動した)だけが、理由とともに
@@ -413,7 +413,7 @@ claude mcp add --scope user --transport http undine http://127.0.0.1:8700/mcp \
 
 他のエージェントの作業を検証するエージェント(レビュー役、別の目)は、その changeset の書き手にならずに、読み取りとチェックができます。
 読み取りとチェックのツールが `changeset: cs-...` を受け付けます(`get_layout_info`、`get_device_geometry`、`render_layout`、
-`get_drc_report`、`get_lvs_report`、`run_checks`、`check_specs`、`extract_parasitics`、`get_parasitics`、`run_simulation`、
+`get_drc_report`、`get_lvs_report`、`run_checks`、`tapeout_check`、`tapeout_suite`、`check_specs`、`extract_parasitics`、`get_parasitics`、`run_simulation`、
 `wait_for` とその他の読み取り)。
 
 - 呼び出しはその changeset の作業コピーに対して動きます。書き込みのロックは取らず、自分の changeset(あれば)も自分のままです。

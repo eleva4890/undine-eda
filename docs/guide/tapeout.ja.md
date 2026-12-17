@@ -16,6 +16,11 @@
 ライセンスを一覧にします。固定した木がストアにもインストールにもないときは、`vendor/` なしでバンドルを書き、`report.json` に
 理由を記録し、`vendor` のチェックが警告します。`lib sync` を実行してから、もう一度エクスポートしてください。
 
+エクスポートするたびに、新しいフォルダー `<project>/tapeout/<target>/<top>-<time>/` と、その横に zip を書きます。本物のタイルと同じ
+`top_module` を持つ試し用のコピーのバンドルなど、一部を分けておくには、エクスポートの `params` に `out_dir` を渡します。`tapeout/` の
+下のフォルダー(`scratch` や `scratch/sar`)で、`<target>` の代わりになります。バンドルの場所は答えの `dir` にあり、その zip は
+`GET /api/p/{project}/tapeout/download/<folder>/<zip>` で取り出せます。
+
 ## Tiny Tapeout - SKY130 analog
 
 レイアウトのチェックは `tt-support-tools`(Apache-2.0)の事前チェックに倣っており、公式のピン表(`server/undine/data/tt_sky130A_analog.json`)を使います:
@@ -314,3 +319,20 @@ PDK 自身の名前のセルを挙げたり削除したりすることはあり�
 - 最上位メタル
 
 sky130 の PDK では、サインオフ一式で Magic の[アンテナチェック](#antenna-check)も実行します。
+
+## エージェントから { #from-an-agent }
+
+エージェントは、パネルと同じことを 3 つのツールで行います([設計エージェントと MCP](assistant.ja.md))。どれも `lib`、`cell`、`target`
+を取ります。
+
+- `tapeout_check(params)`: ターゲットのレイアウトチェック。`params` はパネルの入力欄と同じです。
+- `tapeout_suite(reuse)`: サインオフ一式を始め、`run_checks` と同じく終わるまで待ちます。各行にジョブ、再利用したかどうか、状態、
+  通ったかどうか、短い要約があります。待ち終わってもまだ動いているチェックは、`wait_for` に渡すジョブ付きで示します。
+- `tapeout_export(params)`: **Export** と同じくバンドルを書き、その `dir`、サーバー上の `path`、`zip`、`download`(zip の HTTP
+  パス)を返します。
+
+changeset を開いていれば、その作業コピー(`<project>~<id>`)で動きます。`tapeout_check` と `tapeout_suite` は `changeset` を
+渡せば、ほかのエージェントの changeset も確かめられます。作業コピーからエクスポートしたバンドルは、changeset が閉じると作業コピーと
+一緒に消えます。提出するバンドルは、changeset を採用してからエクスポートしてください。セッションの changeset が採用された(または
+ほかの形で閉じた)あとは、3 つともプロジェクトで動き、そのことを `note` で伝えます。この 3 つは HTTP の
+`POST /api/p/{project}/l/{lib}/tapeout/{cell}/check`、`/suite`、`/export` と同じで、こちらもプロジェクトとして作業コピーを受け付けます。

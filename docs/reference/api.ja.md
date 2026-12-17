@@ -48,6 +48,11 @@ UI が行うことはすべて Design API への HTTP 呼び出しです。ス�
   caravel_user_project のチェックアウト)、`run`、`user_defines`、`dv` を受け付け、そのときバンドルに `caravel_user_project/` を書きます
   ([リポジトリのツリー](../guide/tapeout.md#the-repository-tree))。`--import-root` の外のパスは 403、ないパスは 404、終了した LibreLane の実行が
   ないセルは 400 です。
+- どのエクスポート(`POST .../l/{lib}/tapeout/{cell}/export`)も、`params` に `out_dir` を受け付けます。バンドルをターゲットの
+  フォルダーの代わりに置く `<project>/tapeout/` の下のフォルダーです(`scratch`、`scratch/sar`。`..`、絶対パス、英数字・`_`・`$`・`.`・`-`
+  以外の文字を含む名前は 400)。置いた場所は答えの `dir` にあり、どちらの zip も `GET /api/p/{project}/tapeout/download/<folder>/<zip>`
+  で取り出せます。エージェントのツール `tapeout_check`、`tapeout_suite`、`tapeout_export` は `/check`、`/suite`、`/export` と同じことを
+  します([エージェントから](../guide/tapeout.md#from-an-agent))。
 - エージェントは [MCP エンドポイント](../guide/assistant.md#mcp-external-llm-clients)も使えます。
 
 <a id="projects-pdks-and-library-dependencies"></a>
