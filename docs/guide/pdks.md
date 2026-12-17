@@ -391,6 +391,17 @@ first`. Moving to the PDK the project names already is never refused.
     A plain git dependency (no `undine-package.toml`) or a package with no `[pdk]` is not checked. A library drawn on
     another PDK version may need its layouts checked again (DRC and LVS) after the move.
 
+**Reusing IHP PCells after a move**
+
+SG13G2 installations without a revision and SG13G2 at `89d42ee6` keep the original cell names. Other
+versioned SG13G2 installations and SG13CMOS5L include the PDK revision and technology in the cell name's
+hash. SKY130 and GF180MCU names are unchanged.
+
+Save your edits before changing the PDK or upgrading Undine. If a generated cell appears stale, regenerate
+it from the schematic and check the layout again. Undo or redo can fail when a recorded operation needs
+to regenerate a cell under its old name. Replaying unsaved edits can skip that operation. A change made
+in place to an unversioned PDK directory cannot be detected from the cell name.
+
 ### Versions no longer supported
 
 SKY130 from open_pdks before 2025 (for example `bdc9412`) has an older generation of PCell code that Undine no longer

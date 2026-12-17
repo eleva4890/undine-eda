@@ -135,7 +135,7 @@ def gen_version(pcell: str, params: dict) -> int:
 
 
 # Preserve the pre-versioning name for the original Ciel release and plain SG13G2 roots.
-_LEGACY_G2_IDS = {"ihp-sg13g2", "ihp-sg13g2@89d42ee6d2fd"}
+_LEGACY_G2_COMMIT = "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"
 
 
 def _origin(pdk: Pdk | None) -> dict:
@@ -149,7 +149,7 @@ def _origin(pdk: Pdk | None) -> dict:
 def cell_name(pcell: str, params: dict, pdk: Pdk | None = None) -> str:
     key = [gen_version(pcell, params), params]
     origin = _origin(pdk)
-    if origin and origin["pdk"] not in _LEGACY_G2_IDS:
+    if origin and not (pdk.name == "ihp-sg13g2" and pdk.commit in (None, _LEGACY_G2_COMMIT)):
         key.append(origin)
     h = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
     base = str(params.get("type") or pcell)
