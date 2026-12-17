@@ -114,7 +114,9 @@ Closing the server's terminal or SSH session (SIGHUP) stops it as Ctrl+C and SIG
   id, so a write is never done twice; over `--ssh` too (the forward accepts the connection and closes it: a call
   that can be sent twice waits while the server does not answer through it). An `undine call` made while it is down
   waits for it too, when its `--session` was with that server (a new session name says at once that Undine is not
-  running). Agents sharing one `--session` (`agent=NAME` each) keep each other's changesets in the session file.
+  running). A wait prints one line on stderr when it starts (`... waiting up to 120 s for it to restart`); a server that
+  does not come back is reported as not running, with a reminder that a wrong `--url` or `UNDINE_URL` looks the same.
+  Agents sharing one `--session` (`agent=NAME` each) keep each other's changesets in the session file.
   A named `--session` is the agent of that name; one that opened its changeset before this version (unnamed) goes on
   with it under its name at its next call, its write lock handed over. This happens once: a changeset the session
   opens later with `agent=""` stays the unnamed agent's.
@@ -155,6 +157,7 @@ A simulation left running while no server runs is not limited in time until a se
 | `UNDINE_CACHE` | `$XDG_CACHE_HOME/undine` (`~/.cache/undine`) | reduced model libraries (`models/`) and corrected standard-cell SPICE (`cells/`, [SKY130's antenna diodes](../guide/verification.md#pdk-models-in-a-simulation)): made again when a library file changes, removed after 30 days unused. No longer used for the compiled Verilog-A models, which go to the store (`build/`, see `UNDINE_STORE`): models an earlier Undine compiled into `osdi/<PDK id>/` here are still found until `./setup.sh osdi` moves them into the store |
 | `UNDINE_SIM_TIMEOUT`, `UNDINE_SIM_TIMEOUT_MAX` | `3600`, `43200` | seconds a simulation may run unless the caller gives `time_limit_s`, and the most a caller may give; then ngspice is stopped |
 | `UNDINE_LIBRELANE` | `librelane` on PATH, else `nix-shell ~/librelane --run` | how to run LibreLane: an executable, or a wrapper ending in `--run` (e.g. `nix-shell /path/to/librelane --run`), or a script that runs its container ([LibreLane](../guide/rtl.md#librelane-rtl-to-gds)) |
+| `UNDINE_COMMIT` | none (the Docker image: the commit it was built from) | the commit runs, locks and `doctor` record after Undine's version (`0.1.0 (0838ce0)`) when Undine runs outside a git checkout; a checkout's own commit wins |
 | `UNDINE_HOME` | `~/.undine` | per-user files: connections added in the UI (`connections.json`, with their keys), the launcher's server log, the [store](data.md#the-store) |
 | `UNDINE_STORE` | `$UNDINE_HOME/store` | the store alone: dependency files, kept git repositories, PDK hashes, compiled Verilog-A models ([The store](data.md#the-store)) |
 | `UNDINE_STORE_LINK` | `link` | `copy`: dependencies are installed as read-only copies, not hard links into the store |

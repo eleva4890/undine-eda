@@ -18,6 +18,8 @@ curl -fsS http://127.0.0.1:$port/api/projects | grep -q '"sky130_ip"'
 curl -fsS http://127.0.0.1:$port/api/projects | grep -q '"sky130_soc"'
 curl -fsS http://127.0.0.1:$port/ | grep -qi '<!doctype html'
 $docker exec $name undine doctor
+# an image built with the commit (the workflow's UNDINE_COMMIT) says it: doctor's Undine row is `0.1.0 (0838ce0)`
+$docker exec $name bash -c 'test -z "$UNDINE_COMMIT" || undine doctor | grep -qF "(${UNDINE_COMMIT:0:7})"'
 $docker exec $name undine call list_cells --project demo | grep -q tb_inv
 $docker exec $name undine call list_cells --project sky130_ip | grep -q '"ana_ota_5t"'
 $docker exec $name undine call list_cells --project sky130_ip | grep -q '"dig_cpu_rv32i"'

@@ -195,8 +195,10 @@ def test_import_layout_adds_cells_and_never_overwrites_one_silently():
     _gds(f, {"cdac": [(0, 0, 100, 100), ("leaf", 0, 0), ("leaf", 1000, 0)], "leaf": [(0, 0, 600, 600)], "extra": [(0, 0, 5, 5)]})
     res, err = T.call(ctx, "import_layout", {"lib": "l", "path": str(f), "reason": "x"})
     assert err and "leaf" in res and "replace" in res and "create_library" in res
+    assert """replace:='["leaf"]'""" in res                                        # and how to say it from the shell
     assert db.layout.cell("extra") is None and db.cell("leaf").bbox() == kdb.Box(0, 0, 500, 500)
-    out = _call(ctx, "import_layout", lib="l", path=str(f), replace=["leaf"], reason="the generator's new unit")
+    # replace='["leaf"]' from the shell (= where := was meant) is the list, not a cell named ["leaf"]
+    out = _call(ctx, "import_layout", lib="l", path=str(f), replace='["leaf"]', reason="the generator's new unit")
     assert out["added"] == ["extra"] and out["replaced"] == ["leaf"] and out["unchanged"] == ["cdac"]
     assert db.cell("leaf").bbox() == kdb.Box(0, 0, 600, 600)
     rec = [o for o in _ops(cs, ctx) if o[2] == "leaf"]

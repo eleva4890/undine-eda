@@ -1009,10 +1009,11 @@ def test_an_mcp_session_goes_on_after_a_restart_with_its_changeset(tmp_path):
     shutil.rmtree(root)
 
 
-def test_a_shell_call_made_while_the_server_is_down_waits_for_it(tmp_path, monkeypatch):
+def test_a_shell_call_made_while_the_server_is_down_waits_for_it(tmp_path, monkeypatch, capsys):
     """`undine call` is a new process each time: one made while the server restarts (a session kept with it) waits for
     it to come back instead of saying that Undine is not running, and goes on in its session; one that never had a
-    session with it says so at once."""
+    session with it says so at once. The wait is said when it starts, and when the server does not come back, that it
+    waited and that a wrong URL is the other cause."""
     monkeypatch.setattr(mcp_local, "RESTART_POLL_S", 0.01)
     root, srv, http = client_setup()
     url = ["--url", "http://undine.test", "--project", "p"]
@@ -1029,10 +1030,17 @@ def test_a_shell_call_made_while_the_server_is_down_waits_for_it(tmp_path, monke
                           "reason=less current", *url], restarting, tmp_path)
     assert code == 0 and box["down"] == 0, err
     assert tc.value(srv, f"p~{cid}") == "22k"
+    waited = capsys.readouterr().err
+    assert "Undine at http://undine.test does not answer; waiting up to 120 s for it to restart" in waited
     box["down"] = 10 ** 6
     t0 = time.time()
     code, out, err = cli(["call", "list_changesets", "--session", "new", *url], restarting, tmp_path)
     assert code == 2 and "not running" in err and time.time() - t0 < 5
+    assert "waiting" not in capsys.readouterr().err and "come back" not in err
+    monkeypatch.setattr(mcp_local, "RESTART_WAIT_S", 0.1)
+    code, out, err = cli(["call", "list_changesets", *url], restarting, tmp_path)
+    assert code == 2 and "not running at http://undine.test" in err and "did not come back within 0.1 s" in err
+    assert "--url or UNDINE_URL" in err and "waiting up to 0.1 s" in capsys.readouterr().err
     shutil.rmtree(root)
 
 
@@ -1089,7 +1097,7 @@ def test_a_write_sent_while_the_server_restarts_acts_once(monkeypatch):
     shutil.rmtree(root)
 
 
-def test_a_server_that_does_not_come_back_is_reported(monkeypatch):
+def test_a_server_that_does_not_come_back_is_reported(monkeypatch, capsys):
     monkeypatch.setattr(mcp_local, "RESTART_WAIT_S", 0.3)
     monkeypatch.setattr(mcp_local, "RESTART_POLL_S", 0.05)
     root, srv, http = client_setup()
@@ -1103,6 +1111,7 @@ def test_a_server_that_does_not_come_back_is_reported(monkeypatch):
     with pytest.raises(cl.UndineError, match="not back after 0.3 s"):
         u.list_changesets()
     assert 0.25 <= time.time() - t0 < 5
+    assert "cannot reach Undine at http://undine.test (" in capsys.readouterr().err       # the wait is said
     shutil.rmtree(root)
 
 

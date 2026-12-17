@@ -296,7 +296,9 @@ add、update、remove で、`reason` 付き)はエージェントの changeset �
 まだ続いている実行はエラーではありません。答えにはその `job` と `state`(`queued` なら待ち順の `queue_position`、`running` なら
 `elapsed_s`)と、続け方が入ります。`wait_for(events=["job:<id>"], timeout_s=1800)` で終わりを待ち、`run_simulation(lib, cell, job="<id>")`
 で結果を受け取ります(`signals`、`output`、`spectrum` は自由に指定できます)。`cancel_job(job)` はエージェント自身の実行(自分の changeset の
-もの、または自分のセッションが始めたもの)を止めます。実行は時間の上限(既定 1 時間)で止まります。`run_simulation`、`check_specs`、
+もの、または自分のセッションが始めたもの)を止めます。終了したセッション(`undine session end`、またはサーバーが忘れたもの)が
+プロジェクトで始めた実行も止められます。そのままではどのエージェントも止められないためです。誰が止めたかは実行の状態に記録されます。
+実行は時間の上限(既定 1 時間)で止まります。`run_simulation`、`check_specs`、
 `sweep` に `time_limit_s` を渡すと、より長い実行を許せます(既定では最大 12 時間)。時間切れや取り消しのときは ngspice を終了させ、
 応じなければ強制終了します。
 
@@ -549,6 +551,7 @@ undine session end
 - **引数。** `key=value` は文字列、`key:=json` は任意の JSON の値、`key=@path` はファイルの中身です。
   `key:=@path` はファイルに書いた JSON の値、`--json @path`(標準入力からは `--json -`)は引数全部を 1 つのオブジェクトで渡します。
   `batch` の ops のような長いリストに使います。はい / いいえの引数は `key=true` / `key=false` でも渡せます(`move=false` は false)。
+  リストを受け取る引数では、`key=a` は 1 つだけのリストで、JSON のリストは `=` でもそのリストです(`replace='["a","b"]'`)。
 - **出力。** 結果は JSON で表示します。ツールが拒否すると終了コード 1(理由は標準エラー)、Undine につながらないと 2 です。
 - **リクエスト ID。** 呼び出しはまず標準エラーにリクエスト ID を表示します(`undine: request id ...`)。呼び出しが途中で切られたとき
   (実行しているシェルの時間切れなど)は、`--request-id` を付けてもう一度送ります。すでに済んだ書き込みは、二度実行せずに最初の結果を返します。

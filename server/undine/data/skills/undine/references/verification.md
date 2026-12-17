@@ -235,7 +235,8 @@ The server runs a few simulations at once (one ngspice thread each); the others 
   is long, pass `wait_s: 0` and do other work.
 - A run stops at its time limit (default 1 h): pass `time_limit_s` (also to `check_specs` / `sweep`) for a long
   transient, e.g. several ADC conversions on ~2000 transistors.
-- `cancel_job(job)` stops a run of yours that is outdated (you changed the testbench): the machine is shared.
+- `cancel_job(job)` stops a run of yours that is outdated (you changed the testbench): the machine is shared. It
+  also stops a run another session started in the project once that session has ended (`undine session end`).
 - A server restart (to deploy a change) loses no simulation: ngspice runs on and the next server takes the run up
   (and the queued ones, in order), under the same job id. A wait that the restart cut short answers at once
   (`wait_for`: `"stopping": true`); wait again (its note says when the runs were stopped with the server instead).

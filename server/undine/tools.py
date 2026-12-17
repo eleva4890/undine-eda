@@ -236,7 +236,9 @@ def _package_version(repo: Path) -> str:
 def _undine_version(repo: Path) -> str:
     ver = _package_version(repo)
     if not (repo / ".git").exists():         # installed outside a checkout: git would find whatever repo encloses it
-        return ver
+        # the commit it was built from, where the build knows it (the Docker image: UNDINE_COMMIT, from the workflow)
+        given = os.environ.get("UNDINE_COMMIT", "").strip().lower()
+        return f"{ver} ({given[:7]})" if re.fullmatch(r"[0-9a-f]{7,40}", given) else ver
     commit = _git(repo, "rev-parse", "--short", "HEAD")
     if not commit:
         return ver
@@ -247,7 +249,8 @@ def _undine_version(repo: Path) -> str:
 @functools.cache
 def undine_version() -> str:
     """Undine's version and commit, as a lock records it: '0.1.0 (3f9c2e1)', '+dirty' after the commit when tracked
-    files are modified, the version alone outside a git checkout."""
+    files are modified. Outside a git checkout the commit is $UNDINE_COMMIT's (the Docker image sets it), else the
+    version is alone."""
     return _undine_version(_repo())
 
 
