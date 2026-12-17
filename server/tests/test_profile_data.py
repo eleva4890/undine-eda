@@ -70,10 +70,11 @@ def test_builtin_packages_are_profile_packages_with_a_manifest():
     for name in profiledata.BUILTIN_PACKAGES:
         d = profiledata.BUILTIN / name
         m = manifest.from_dir(d, name)
-        assert m.name == name and str(m.version) == "1.0.0" and m.license == "Apache-2.0"
+        version = "1.0.1" if name == "profile_ihp_sg13" else "1.0.0"
+        assert m.name == name and str(m.version) == version and m.license == "Apache-2.0"
         assert manifest.select(m.include, [p.name for p in d.iterdir()]) == {"profile.toml", manifest.MANIFEST}
         s = profiledata.load_dir(d)
-        assert (s.package, s.version) == (name, "1.0.0")
+        assert (s.package, s.version) == (name, version)
         assert all(e.tested and e.license == "Apache-2.0" and not e.tree for e in s.pdk)
     assert [s.family for s in profiledata.builtin()] == ["sky130", "gf180mcu", "ihp-sg13"]
 
@@ -84,7 +85,9 @@ def test_pcell_envs_are_environments_of_pixi_toml():
 
 
 def test_verified_and_magic_drc_come_from_undines_table():
-    assert tested.flags("ihp-sg13", "1.0.0", "ihp-sg13cmos5l") == (False, True)
+    for version in ("1.0.0", "1.0.1"):
+        assert tested.flags("ihp-sg13", version, "ihp-sg13g2") == (True, True)
+        assert tested.flags("ihp-sg13", version, "ihp-sg13cmos5l") == (False, True)
     assert tested.flags("sky130", "1.0.0", "sky130") == (True, True)
     # a profile version this Undine has not tested: not verified, Magic DRC as the newest it has
     assert tested.flags("sky130", "1.3.0", "sky130") == (False, True)
@@ -134,6 +137,12 @@ def refused(text, *words):
     msg = str(e.value)
     assert msg.startswith("test: profile.toml: ") and all(w in msg for w in words), msg
     return msg
+
+
+def test_sparse_reports_must_name_a_declared_drc_deck():
+    decks = 'drc_klayout = ["sky130?_mr.drc"]\ndrc_extra = ["aux.drc"]\n'
+    load(mini(prof=decks + 'drc_sparse = { "sky130A_mr.drc" = "density", "aux.drc" = "" }'))
+    refused(mini(prof=decks + 'drc_sparse = { "typo.drc" = "" }'), "drc_sparse", "typo.drc", "unknown DRC deck")
 
 
 def test_a_minimal_profile_loads_with_the_defaults():

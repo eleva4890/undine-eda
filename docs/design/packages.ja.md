@@ -682,7 +682,7 @@ fill、stack、`erc_tap` など)、欄を黙って落とす Undine は DRC や L
 *実装(段階 6、pdks/profiledata.py、pdks/formulas.py、pdks/tested.py):* パッケージはプロセスごとではなく ciel の family
 ごとに 1 つです(決定事項)。`profile_ihp_sg13` の `profile.toml` は SG13G2 と SG13CMOS5L にそれぞれ `[[profile]]` を持ち、
 それぞれが扱う PDK の variant を挙げます。Undine の組み込みの写しは undine-eda の `server/undine/data/profiles/<package>/` に
-あります。`undine-package.toml`(パッケージの名前とバージョン。今は 1.0.0。`[files] include = ["profile.toml"]`)と
+あります。`undine-package.toml`(パッケージの名前とバージョン。`[files] include = ["profile.toml"]`)と
 `profile.toml` で、index の行の `subdir` がそこを指せ、組み込みの代替は公開するパッケージとバイト単位で同じになります。
 キーはその名前の `Profile` の欄で(`name` は `Profile.family`)、欄の型注釈で変換します。リストはタプルに、表は dataclass に、
 float の欄の整数は float になります。型のない表(`drc_options`、`lvs_options`、`rename`)は TOML の型のままです。deck には

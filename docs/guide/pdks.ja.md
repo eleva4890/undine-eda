@@ -17,7 +17,7 @@ Undine は PDK を同梱していません。PDK はオープンソースの PDK
 | SkyWater SKY130 | `sky130A`、`sky130B` | open_pdks `8afc8346a57fe1ab7934ba5a6056ea8b43078e71`(2025 年)。`./setup.sh` が入れます | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、コーナー `tt`、`ss`、`ff`、`sf`、`fs` での ngspice、PDK の PCell、Tiny Tapeout と Caravel の[テープアウト](tapeout.ja.md)のターゲット |
 | GlobalFoundries GF180MCU | `gf180mcuA`(メタル 3 層)、`gf180mcuB`(4 層)、`gf180mcuC`、`gf180mcuD`(5 層) | open_pdks `792ef67037d74c8c51811eab3ce23cf793491296`(wafer.space が固定しているバージョン) | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、`typical`、`ss`、`ff`、`sf`、`fs` での ngspice、29 種類の PCell(nfet、pfet、抵抗、MIM / MOS 容量、ダイオード、BJT、ビア)、wafer.space の[テープアウト](tapeout.ja.md)のターゲット |
 | IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `e73adb40` (既定)、`89d42ee6` | KLayout の DRC と LVS、Magic DRC、Magic + Netgen LVS、[Verilog-A のモデルをコンパイル](#ihp-sg13g2-verilog-a-models)した後の `mos_tt`、`mos_ss`、`mos_ff`、`mos_sf`、`mos_fs` での ngspice、38 種類の PCell(nmos、pmos、抵抗、MIM 容量など) |
-| IHP SG13CMOS5L | `ihp-sg13cmos5l` | 未確認(ciel が `ihp-sg13` ファミリーと一緒に入れます) | 未検証。KLayout DRC と Magic DRC。Magic + Netgen LVS と ngspice(`mos_*` コーナー、モデルをコンパイルした後)は SG13G2 と同じように設定してありますが、実行したことはありません。KLayout LVS はなく(Undine がまだ設定していません)、PCell もなく、PDK には標準セルのライブラリがありません |
+| IHP SG13CMOS5L | `ihp-sg13cmos5l` | 未確認(ciel が `ihp-sg13` ファミリーと一緒に入れます) | 未検証。KLayout DRC と Magic DRC。Magic + Netgen LVS と ngspice(`mos_*` コーナー、モデルをコンパイルした後)は SG13G2 と同じように設定してありますが、実行したことはありません。KLayout LVS はなく(Undine がまだ設定していません)、PCell と標準セルライブラリは Undine では未設定です |
 
 [レイアウトエディタ](layout.ja.md)の PCell パネルでは各 PDK 自身の PCell を置けます。
 レイアウトエディタの[回路図駆動レイアウト](layout.ja.md#schematic-driven-layout)は、SKY130、GF180MCU、SG13G2 で、回路図から MOSFET、抵抗、
@@ -167,9 +167,11 @@ sky130A@8afc8346a57f             lyp=yes xschem=yes  8afc8346a57fe1ab7934ba5a605
     ```
 
 <a id="bare-pdk-name"></a>
-id 全体でも、名前だけでも指定できます。`sky130A` のような名前だけを指定すると、バージョンを次の順で選びます: Undine が
-PCell を実行できるバージョンを、できないものより先に。動作確認したバージョンを、ほかのものより先に。それでも決まらなければ、
-最初に見つけたもの。プロジェクトには選んだ id そのものを記録します。
+ID 全体でも、`sky130A` のように名前だけでも指定できます。リビジョン情報のないインストールでは、名前がそのまま ID になります。
+この場合、後から Ciel で同名の PDK を追加しても、元のインストールが優先されます。
+一致する ID もロックによる指定もない場合、Undine は PCell を実行できる環境を優先します。
+この条件が同じ場合は、動作確認済みのリビジョンをプロファイルの記載順に優先し、それでも決まらなければ検出順で選びます。
+SG13G2 では `89d42ee6` よりも `e73adb40` を優先します。新規プロジェクトには選択した ID を記録します。
 
 `project.json` は PDK を id で指定します:
 
@@ -184,9 +186,13 @@ PCell を実行できるバージョンを、できないものより先に。�
 プロジェクトの [`undine.lock`](libraries.ja.md#undinelock) にも、ツールのバージョンと並んで同じ id を記録します。こうすると、別の
 マシンのチェックアウトで PDK のバージョンが違うことが分かります。format 2 の lock は、さらに PDK のファイルも固定します
 ([PDK をファイルで固定する](#pinning-the-pdk-by-its-files))。`project.json` に名前だけ(`"pdk": "sky130A"`)を書いた場合、
-どちらのロック形式でも同じ名前の PDK に固定された版を使います。その版がなければ PDK なしでプロジェクトが開きます。
-表示された版を導入するか、明示的に PDK を変更してください。該当する固定がなければ
-[名前からバージョンを選びます](#bare-pdk-name)。`project.json` に明記した ID が最優先です。
+どちらのロック形式でも、その PDK に対して固定されたリビジョンを使用します。該当するリビジョンがない場合や、
+format 2 の短縮ハッシュに複数のリビジョンが一致する場合は、PDK が未解決のままプロジェクトが開きます。
+表示されたリビジョンを導入して再スキャンするか、明示的に PDK を変更してください。
+プロジェクトを開いたときや再スキャン時には、ロックファイルを書き換えません。リビジョンの指定がなければ
+[名前からバージョンを選びます](#bare-pdk-name)。プロジェクトを開くときは、`project.json` に明記したリビジョン付き ID が優先されます。
+ロックと食い違う場合でも、`pdk verify` と `pdk fetch` はロックの指定を使います。両方を更新するには `set-pdk` を使ってください。
+異なるリビジョンが同じ ID を持つ場合は、PDK の検索ルートの順序を確認して再スキャンしてください。
 
 ウィンドウ上部の PDK のバッジに、プロジェクトの PDK が表示されます:
 
