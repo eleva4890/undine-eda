@@ -142,6 +142,30 @@ tool or a PDK is missing, so a clean run on a machine without them does not cove
 PDKs and tools you ran with. `UNDINE_SLOW_TESTS=1` adds the slow comparison of the SKY130 model libraries (about ten
 minutes). LibreLane runs are not part of the suite.
 
+To repeat the SG13G2 checks on a particular IHP release, set `UNDINE_TEST_IHP_COMMIT` to its full commit or a
+unique prefix. This requires a recorded revision, as in a Ciel or Volare installation. A plain PDK directory
+without a revision cannot be selected by commit. Tests search `PDK_ROOT`, `~/.ciel` and `~/.volare`.
+A missing or ambiguous revision is an error.
+With no selection, tests use the usual PDK preference and skip if the PDK is unavailable.
+
+For ngspice, run `pixi run osdi` with each release visible. Set `UNDINE_TEST_OSDI_ROOT` to the store's `build`
+directory before pytest starts. Tests copy the required files from `<commit>/<variant>/osdi` into a temporary store
+and isolate the simulator from `~/.spiceinit`. Missing files under an explicitly supplied root fail the test.
+With both releases installed, run
+
+```sh
+(
+    export UNDINE_TEST_OSDI_ROOT="${UNDINE_STORE:-${UNDINE_HOME:-$HOME/.undine}/store}/build"
+    for rev in 89d42ee6 e73adb40; do
+        UNDINE_TEST_IHP_COMMIT="$rev" pixi run python -m pytest -v -rs server/tests -k 'sg13g2 or test_ihp_' || exit 1
+    done
+)
+```
+
+Check the ID in `test_ihp_selected_installation[<PDK ID>]` and the skip reasons before reporting coverage.
+The selection also includes unit tests that run without a PDK. If your releases are in separate PDK roots,
+set `PDK_ROOT` for each run.
+
 Add a test with each fix and feature. Tests live in `server/tests/test_<area>.py`; a test that needs a tool or a PDK
 uses `pytest.mark.skipif` with a reason that says what is missing, like the existing ones.
 

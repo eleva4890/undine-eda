@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from undine.agents import agent_tools as T  # noqa: E402
 from undine.checks import parasitics, verify  # noqa: E402
 from undine.pdks import pcell  # noqa: E402
-from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
+from installed_pdks import installed_pdks  # noqa: E402
 from undine.schematics import schematic, xschem  # noqa: E402
 from undine.schematics.xschem import XComp, XFile  # noqa: E402
 from undine.server.api import Server  # noqa: E402
@@ -29,7 +29,7 @@ from undine.simulation import sim  # noqa: E402
 from undine import tools  # noqa: E402
 from undine.store import provenance  # noqa: E402
 
-PDKS = discover(default_pdk_roots())
+PDKS = installed_pdks()
 MEAS = [".meas tran tphl TRIG v(in) VAL=0.9 RISE=1 TARG v(out) VAL=0.9 FALL=1"]
 TRAN = {"type": "tran", "step": "5p", "stop": "4n"}
 

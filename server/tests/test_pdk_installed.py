@@ -1,5 +1,6 @@
 """Checks with installed PDKs: SKY130 auxiliary decks and the GF180MCU and IHP SG13G2 inverters and models."""
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -17,20 +18,31 @@ from undine.simulation import sim, simresults
 from undine.store.project import pick_pdk
 from undine import tools
 from undine.server.api import Server  # noqa: E402
-from undine.pdks.pdk import default_pdk_roots, discover  # noqa: E402
+from installed_pdks import installed_pdks, stage_osdi  # noqa: E402
 from test_simresults import _tb  # noqa: E402
 from test_tapeout import tile  # noqa: E402
 
-PDKS = discover(default_pdk_roots())
-CELLS = {"gf180mcuD": ("gf180mcu_fd_sc_mcu7t5v0", "gf180mcu_fd_sc_mcu7t5v0__inv_1"), "ihp-sg13g2": ("sg13g2_stdcell", "sg13g2_inv_1")}
+PDKS = installed_pdks()
+CELLS = {
+    "gf180mcuD": ("gf180mcu_fd_sc_mcu7t5v0", "gf180mcu_fd_sc_mcu7t5v0__inv_1"),
+    "ihp-sg13g2": ("sg13g2_stdcell", "sg13g2_inv_1"),
+}
 
 
-def _setup(name):
+@pytest.mark.parametrize("pdk", [p for p in PDKS.values() if p.name == "ihp-sg13g2"], ids=lambda p: getattr(p, "id", "missing"))
+def test_ihp_selected_installation(pdk):
+    assert [p for p in PDKS.values() if p.name == pdk.name] == [pdk]
+    if prefix := os.environ.get("UNDINE_TEST_IHP_COMMIT", "").strip().lower():
+        assert pdk.commit.startswith(prefix)
+        assert all(p.commit == pdk.commit for p in PDKS.values() if p.family == "ihp-sg13")
+
+
+def _setup(name, root=None):
     pdk = next((p for p in PDKS.values() if p.name == name), None)
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name} or KLayout is not installed")
     lib, cell = CELLS[name]
-    root = Path(tempfile.mkdtemp())
+    root = root or Path(tempfile.mkdtemp())
     full = kdb.Layout()
     full.read(str(pdk.root / "libs.ref" / lib / "gds" / f"{lib}.gds"))
     one = kdb.Layout()
@@ -58,15 +70,26 @@ def _wait(job):
     return st["summary"]
 
 
-@pytest.mark.parametrize("name", ["gf180mcuD", "ihp-sg13g2"])
+def _check_inverter(job, cell, lvs):
+    assert any(c["layout"].lower() == c["schematic"].lower() == cell.lower() and c["status"] == "Match"
+               for c in lvs["circuits"]), lvs
+    devices = [s for s in (job.path / "extracted.cir").read_text().splitlines() if s.startswith("M")]
+    assert sorted(s.split()[5] for s in devices) == ["sg13_lv_nmos", "sg13_lv_pmos"], devices
+
+
+@pytest.mark.parametrize("name", list(CELLS))
 def test_the_pdk_decks_check_and_compare_its_inverter(name):
     root, srv, pdk, cell = _setup(name)
-    drc = _wait(srv.start_drc("p", "l", cell))
+    drc_job = srv.start_drc("p", "l", cell)
+    drc = _wait(drc_job)
     # a lone standard cell has no well taps (they come from tap cells in a row); anything else is a profile mistake
     assert {c["name"] for c in drc["categories"]} <= {"DF.13_MV", "DF.14_MV"}, drc
     # the LVS readers take devices as M (what the symbols' lvs_format writes): IHP's CDL; for GF180 the cell's netlist with
     # the wells as the deck extracts them (substrate SUB, the n-well a net of its own: taps come from tap cells)
-    if name == "ihp-sg13g2":
+    if pdk.family == "ihp-sg13":
+        assert drc_job.status()["rc"] == 0 and drc["rules"] > 0
+        assert drc["total"] == 0, drc
+        assert verify.drc_counts(drc_job.path / "result.lyrdb")["M1.a"] == 0
         lib = CELLS[name][0]
         cdl = (pdk.root / "libs.ref" / lib / "cdl" / f"{lib}.cdl").read_text()
         sub = cdl[cdl.index(f".SUBCKT {cell} "):]
@@ -75,7 +98,11 @@ def test_the_pdk_decks_check_and_compare_its_inverter(name):
         ref = (f".SUBCKT {cell} I ZN VDD VSS SUB\nM0 ZN I VSS SUB nfet_05v0 W=8.2e-07 L=6e-07\n"
                "M1 ZN I VDD nw pfet_05v0 W=1.22e-06 L=5e-07\n.ENDS\n")
     (root / "ref.spice").write_text(ref)
-    assert _wait(srv.start_lvs("p", "l", cell, schematic_file=str(root / "ref.spice")))["match"]
+    job = srv.start_lvs("p", "l", cell, schematic_file=str(root / "ref.spice"))
+    lvs = _wait(job)
+    assert lvs["match"], lvs
+    if pdk.family == "ihp-sg13":
+        _check_inverter(job, cell, lvs)
     if tools.find("magic") and tools.find("netgen"):
         assert _wait(srv.start_magic_drc("p", "l", cell))["total"] == 0
         assert _wait(srv.start_netgen_lvs("p", "l", cell, schematic_file=str(root / "inv.spice")))["match"]
@@ -178,13 +205,46 @@ def test_wafer_space_clean_density_and_antenna():
         shutil.rmtree(root)
 
 
-def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner():
-    if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
+def _check_ihp_models(path, pdk, corner):
+    lines = (path / ".spiceinit").read_text().splitlines()
+    actual = [s for s in lines if s.lower().split(maxsplit=1)[:1] == ["osdi"]]
+    assert actual == [f"osdi '{f}'" for f in pdk.osdi_files()]
+    if os.environ.get("UNDINE_TEST_OSDI_ROOT"):
+        assert all(f.parent == pdk.osdi_dir for f in pdk.osdi_files())
+    assert f".lib {pdk.root / pdk.profile.model_lib} {corner}" in (path / "netlist.cir").read_text().splitlines()
+
+
+def _isolate_spice_home(home, monkeypatch):
+    # Resolve ~/undine-tools before hiding ~/.spiceinit. Keep the interpreter's usual search priority.
+    prefix = tools.tools_prefix()
+    monkeypatch.setattr(tools, "tools_prefix", lambda: prefix)
+    monkeypatch.setenv("HOME", str(home))
+
+
+def test_isolated_spice_home_keeps_user_tools(tmp_path, fresh_store, monkeypatch):
+    monkeypatch.delenv("UNDINE_TOOLS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    prefix = tmp_path / "undine-tools"
+    (prefix / "bin").mkdir(parents=True)
+    library = prefix / "share/xschem/xschem_library"
+    library.mkdir(parents=True)
+    (tmp_path / ".spiceinit").write_text("osdi 'foreign.osdi'\n")
+    search = tools.search()
+    _isolate_spice_home(fresh_store.parent, monkeypatch)
+    assert tools.search() == search and prefix / "bin" in search
+    assert tools.xschem_library() == library
+    assert "foreign.osdi" not in sim.spiceinit()
+
+
+def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner(tmp_path, fresh_store, monkeypatch):
+    _isolate_spice_home(fresh_store.parent, monkeypatch)
+    ngspice = tools.find("ngspice")
+    if not ngspice or not tools.ngspice_osdi(ngspice):
         pytest.skip("ngspice with OSDI is not installed (pixi run ngspice)")
-    root, srv, pdk, _ = _setup("ihp-sg13g2")
+    _, srv, pdk, _ = _setup("ihp-sg13g2", tmp_path)
+    stage_osdi(pdk)
     if not all(f.is_file() for f in pdk.osdi_files()):
-        shutil.rmtree(root)
-        pytest.skip("IHP's Verilog-A models are not compiled (pixi run osdi)")
+        pytest.skip("IHP's Verilog-A models are unavailable (pixi run osdi and set UNDINE_TEST_OSDI_ROOT)")
     ctx = _tb(srv, "tb", [("devices/vsource.sym", 0, {"name": "V1", "value": "1.2"}),
                           ("devices/res.sym", 100, {"name": "R1", "value": "10k"}),
                           ("sg13g2_pr/sg13_lv_nmos.sym", 200, {"name": "M1", "w": "1u", "l": "0.13u"})],
@@ -193,17 +253,16 @@ def test_ihp_testbench_runs_with_its_osdi_models_at_each_corner():
     assert not err, res
     res = json.loads(res)
     assert "mos_tt corner" in res["notes"][0]
+    _check_ihp_models(srv.project(ctx.work).path / "runs" / res["job"], pdk, "mos_tt")
     vd = {"mos_tt": res["node_voltages"]["d"]}
     for corner in ("mos_ss", "mos_ff"):
         job = srv.start_sim(ctx.work, "l", "tb", {"type": "op"}, corner=corner)
         while job.status()["state"] in ("queued", "running"):
             time.sleep(0.2)
         assert job.status()["state"] == "done", job.status()
-        init = (job.path / ".spiceinit").read_text()
-        assert all(f"osdi '{f}'" in init for f in pdk.osdi_files()), init
+        _check_ihp_models(job.path, pdk, corner)
         vd[corner] = simresults.summary(job, ["d"])["node_voltages"]["d"]
     assert vd["mos_ff"] < vd["mos_tt"] < vd["mos_ss"] < 1.2, vd
-    shutil.rmtree(root)
 
 
 @pytest.mark.parametrize("name,pcell_name,params,model,w", [
