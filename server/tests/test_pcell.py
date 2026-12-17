@@ -146,7 +146,14 @@ def test_ihp_cell_identity_distinguishes_revisions_and_technologies(tmp_path):
     for name, family in (("sky130A", "sky130"), ("gf180mcuD", "gf180mcu")):
         other = Pdk(name, family, new, tmp_path)
         assert pcell.cell_name("nfet", params, other) == pcell.cell_name("nfet", params)
+    assert not pcell._origin(g2) and not pcell._origin(plain)
+    assert pcell._origin(collision)["commit"] == collision.commit
     layouts = [Sdl(p, None, tmp_path / "inv.sch", None) for p in (g2, updated, c5, collision)]
+    strapped = {**dev, "params": {**params, "ng": "2"}}
+    wrapper = layouts[0]._expected_cell(strapped)
+    assert wrapper.endswith("_par")
+    assert layouts[0]._state(strapped, [{"cell": wrapper}])[0] == "ok"
+    assert layouts[1]._state(strapped, [{"cell": wrapper}])[0] == "stale"
     for i, source in enumerate(layouts):
         pieces = [{"cell": source._expected_cell(dev)}]
         for j, dest in enumerate(layouts):
@@ -154,7 +161,7 @@ def test_ihp_cell_identity_distinguishes_revisions_and_technologies(tmp_path):
 
 
 @pytest.mark.parametrize("version", ["", "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"])
-def test_legacy_g2_journal_replays_with_the_original_cell_name(tmp_path, monkeypatch, version):
+def test_legacy_g2_journal_replays_with_the_original_cell_name(tmp_path, monkeypatch, version, capsys):
     import klayout.db as kdb
     from undine.layouts.layout import LayoutDB
     from undine.layouts.connectivity import _pcell_fingers
@@ -192,6 +199,14 @@ def test_legacy_g2_journal_replays_with_the_original_cell_name(tmp_path, monkeyp
     assert reopened.instances("top")[0]["cell"] == name
     assert not reopened.cell(name).is_empty()
 
+    # The same journal cannot reconstruct the old cell on a different revision.
+    from undine.pdks import profiledata
+    new = Pdk(pdk.name, pdk.family, profiledata.tested_commits(pdk.family)[0], tmp_path)
+    other = LayoutDB(lib, new, OpLog(log.path))
+    err = capsys.readouterr().err
+    assert "cannot replay layout operation" in err and f"not {name}" in err
+    assert other.layout.cell(name) is None and not other.instances("top")
+
 
 def test_ihp_pcell_origin_survives_save_and_reuse(tmp_path, monkeypatch):
     from installed_pdks import installed_pdks
@@ -208,7 +223,9 @@ def test_ihp_pcell_origin_survives_save_and_reuse(tmp_path, monkeypatch):
     name = pcell_variant(pdk, LayoutDB(lib, pdk), "nmos", params)
     db = LayoutDB(lib, pdk)
     meta = next(m.value for m in db.cell(name).each_meta_info() if m.name == "undine.pdks.pcell")
-    assert json.loads(meta) == {"pcell": "nmos", "params": params, "pdk": pdk.id,
-                                "technology": "sg13g2", "commit": pdk.commit}
+    expected = {"pcell": "nmos", "params": params}
+    if pdk.commit not in (None, "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"):
+        expected.update(pdk=pdk.id, technology="sg13g2", commit=pdk.commit)
+    assert json.loads(meta) == expected
     monkeypatch.setattr(pcell, "generate", lambda *args: pytest.fail("regenerated an existing PCell"))
     assert pcell_variant(pdk, db, "nmos", params) == name

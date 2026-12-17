@@ -393,8 +393,9 @@ first`. Moving to the PDK the project names already is never refused.
 
 **Reusing IHP PCells after a move**
 
-SG13G2 installations without a revision and SG13G2 at `89d42ee6` keep the original cell names. Other
-versioned SG13G2 installations and SG13CMOS5L include the PDK revision and technology in the cell name's
+SG13G2 installations without a revision and SG13G2 at `89d42ee6` keep the original cell names
+and metadata so that regenerating a cell preserves its content hash. Other versioned SG13G2 installations
+and SG13CMOS5L include the PDK revision and technology in the cell name's
 hash. SKY130 and GF180MCU names are unchanged.
 
 Save your edits before changing the PDK or upgrading Undine. If a generated cell appears stale, regenerate
