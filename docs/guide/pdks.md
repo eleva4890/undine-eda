@@ -15,12 +15,12 @@ supports, how to install them, how a project records its PDK, and how to move a 
 | SkyWater SKY130 | `sky130A`, `sky130B` | open_pdks `8afc8346a57fe1ab7934ba5a6056ea8b43078e71` (2025); installed by `./setup.sh` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at the corners `tt`, `ss`, `ff`, `sf`, `fs`, the PDK's PCells, the Tiny Tapeout and Caravel [tapeout](tapeout.md) targets |
 | GlobalFoundries GF180MCU | `gf180mcuA` (3 metals), `gf180mcuB` (4), `gf180mcuC`, `gf180mcuD` (5) | open_pdks `792ef67037d74c8c51811eab3ce23cf793491296`, the version wafer.space pins | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `typical`, `ss`, `ff`, `sf`, `fs`, 29 PCells (nfet, pfet, resistors, MIM and MOS capacitors, diodes, BJTs, vias), the wafer.space [tapeout](tapeout.md) target |
 | IHP SG13G2 | `ihp-sg13g2` | IHP-Open-PDK `e73adb40` (default), `89d42ee6` | KLayout DRC and LVS, Magic DRC, Magic + Netgen LVS, ngspice at `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` once its [Verilog-A models are compiled](#ihp-sg13g2-verilog-a-models), 38 PCells (nmos, pmos, resistors, MIM capacitor, ...) |
-| IHP SG13CMOS5L | `ihp-sg13cmos5l` | not tested (installed by ciel with the `ihp-sg13` family) | Unverified. KLayout DRC and Magic DRC. Magic + Netgen LVS and ngspice (`mos_*` corners, once the models are compiled) are set up as for SG13G2 but have not been run. No KLayout LVS (Undine sets none up for it yet), no PCells, and no standard-cell library configured in Undine |
+| IHP SG13CMOS5L | `ihp-sg13cmos5l` | IHP-Open-PDK `e73adb40` | KLayout DRC/LVS on a standard cell and a custom LV inverter, LV NMOS/PMOS PCells, Magic DRC, ngspice with OSDI at `mos_tt`, `mos_ss` and `mos_ff`. Magic may extract a MOSCAP as an LV NMOS. Magic PEX accuracy and shuttle rules remain untested |
 
 The PCell panel of the [layout editor](layout.md) places each PDK's own PCells, and
 [schematic-driven layout](layout.md#schematic-driven-layout) generates MOSFETs, resistors and MIM capacitors from a
-schematic on SKY130, GF180MCU and SG13G2. Mind the width parameter: GF180MCU's `w_gate` is per finger, SG13G2's `w` is
-the total over the `ng` gates.
+schematic on SKY130, GF180MCU and SG13G2. On SG13CMOS5L the tests cover LV MOSFETs. GF180MCU's `w_gate` is per
+finger. On both IHP variants `w` is the total over the `ng` gates.
 
 Other versions of these PDKs usually work as well, but they have not been tested. SKY130 from open_pdks before 2025 is
 the exception: Undine no longer runs its PCell code (see [Versions no longer supported](#versions-no-longer-supported)).
@@ -57,7 +57,8 @@ PDK_VERSION=<open_pdks commit> ./setup.sh pdk
     does not read `PDK_VERSION` or `PDK_FAMILY`, does not skip an installed version, and runs no check afterwards.
     Use `./setup.sh pdk` for anything else.
 
-### GF180MCU and IHP SG13G2
+<a id="gf180mcu-and-ihp-sg13g2"></a>
+### GF180MCU and IHP SG13G2 / SG13CMOS5L
 
 Install them at the tested versions with ciel (`./setup.sh pdk` and `pdk enable` take the version from the family's
 built-in profile when none is given):
@@ -139,7 +140,7 @@ With the three families above installed, the output starts like this (shortened)
 ```
 gf180mcuA@792ef67037d7           lyp=yes xschem=yes  792ef67037d74c8c51811eab3ce23cf793491296  ciel    /home/you/.ciel/ciel/gf180mcu/versions/792ef67.../gf180mcuA  libraries=gf180mcu_fd_pr,...
 ...
-ihp-sg13g2@89d42ee6d2fd          lyp=yes xschem=yes  89d42ee6d2fd9b50b86a1aada6fee6673c3e6008  ciel    /home/you/.ciel/ciel/ihp-sg13/versions/89d42ee.../ihp-sg13g2  libraries=sg13g2_pr,sg13g2_stdcell,...
+ihp-sg13g2@e73adb404573          lyp=yes xschem=yes  e73adb4045731ddec21634146d536380057f6a26  ciel    /home/you/.ciel/ciel/ihp-sg13/versions/e73adb4.../ihp-sg13g2  libraries=sg13g2_pr,sg13g2_stdcell,...
 sky130A@8afc8346a57f             lyp=yes xschem=yes  8afc8346a57fe1ab7934ba5a6056ea8b43078e71  ciel    /home/you/.ciel/ciel/sky130/versions/8afc834.../sky130A  libraries=sky130_fd_pr,sky130_fd_sc_hd,...
 ```
 
@@ -461,12 +462,12 @@ example, with SKY130, GF180MCU and the `ihp-sg13` family installed at the tested
 yet, and an old SKY130 left in `~/.volare`, the lines about PDKs read (shortened):
 
 ```
- ✓ a PDK                                                        ok  gf180mcuA@792ef67037d7, ..., ihp-sg13cmos5l@89d42ee6d2fd, ihp-sg13g2@89d42ee6d2fd, sky130A@8afc8346a57f, ...
+ ✓ a PDK                                                        ok  gf180mcuA@792ef67037d7, ..., ihp-sg13cmos5l@e73adb404573, ihp-sg13g2@e73adb404573, sky130A@8afc8346a57f, ...
  ✓ ngspice with OSDI (IHP's Verilog-A models)                   ok  ngspice-47 : Circuit level simulation program
- - compiled Verilog-A models of the PDKs that need them         missing  [recommended]  -> pixi run osdi (OpenVAF; missing for ihp-sg13cmos5l@89d42ee6d2fd, ihp-sg13g2@89d42ee6d2fd)
+ - compiled Verilog-A models of the PDKs that need them         missing  [recommended]  -> pixi run osdi (OpenVAF; missing for ihp-sg13cmos5l@e73adb404573, ihp-sg13g2@e73adb404573)
  ✓ PCell environment (gdsfactory 8 with kfactory; sky130, IHP)  ok  .../.pixi/envs/pcell/bin/python
  ✓ GF180MCU PCell environment (gdsfactory 7.9)                  ok  .../.pixi/envs/pcell-gf180/bin/python
- ✓ a PDK whose PCells Undine runs                               ok  gf180mcuA@792ef67037d7, ..., ihp-sg13g2@89d42ee6d2fd, sky130A@8afc8346a57f, sky130B@8afc8346a57f
+ ✓ a PDK whose PCells Undine runs                               ok  gf180mcuA@792ef67037d7, ..., ihp-sg13cmos5l@e73adb404573, ihp-sg13g2@e73adb404573, sky130A@8afc8346a57f, sky130B@8afc8346a57f
  ! PDKs no longer supported (PCell code before 2025)            sky130A@bdc9412b3e46, sky130B@bdc9412b3e46  [note]  -> projects pinned to them: python -m undine set-pdk PROJECT gf180mcuA@792ef67037d7
  ✓ ciel (PDK manager)                                           ok  .../.pixi/envs/default/bin/ciel
 ```
@@ -505,8 +506,8 @@ model library and its corners, the compiled models a simulation loads, the PCell
 runs it, the standard cells, and what does not work yet. Undine picks the profile by the PDK's name, then by its
 family.
 
-Undine has profiles for SKY130, GF180MCU, IHP SG13G2 and IHP SG13CMOS5L. The first three have been run against the
-tested PDK versions; SG13CMOS5L's has not. A PDK of a family without a profile gets the generic one, *Unknown
+Undine has profiles for SKY130, GF180MCU, IHP SG13G2 and IHP SG13CMOS5L. SG13CMOS5L has been tested on
+`e73adb40`. A PDK of a family without a profile gets the generic one, *Unknown
 process*, which knows none of this: such a PDK is listed and a project can be pinned to it, but DRC, LVS, simulation
 models and PCells are unavailable.
 

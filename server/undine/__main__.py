@@ -998,6 +998,9 @@ def main() -> None:
                   "(schematic-driven layout: Regenerate all devices)")
     elif args.cmd == "new":
         prj = store.create(args.project, args.pdk)
+        from undine.pdks import profiledata
+        if prj.pdk and (warning := profiledata.revision_warning(prj.pdk.name, prj.pdk.commit)):
+            print(f"undine: {warning}", file=sys.stderr)
         print(f"created {prj.path} (pdk {prj.meta.get('pdk')})")
         _say_created(prj.path)
     elif args.cmd == "import":

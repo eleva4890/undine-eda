@@ -32,6 +32,13 @@ def _load(spec: dict):
         sys.modules["pya"] = pya
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         mod = importlib.import_module(spec["module"])
+        # SG13CMOS5L e73adb40 ships no parameters.tcl. Its PyCell wrapper still joins the unset
+        # directory with callbacks.json when tkinter is installed. Let its normal file check find
+        # no callbacks in the module directory. Leave PDKs with a callback directory alone.
+        if spec["module"] == "sg13cmos5l_pycell_lib":
+            wrapper = getattr(mod, "PCellWrapper", None)
+            if getattr(wrapper, "_callBackPath", "") is None:
+                wrapper._callBackPath = spec["paths"][0]
         if spec.get("init"):
             getattr(mod, spec["init"])()
         for sub, attr, value in spec.get("limits") or ():   # read when a PCell coerces its parameters: lowered to the rule

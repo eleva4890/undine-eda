@@ -730,6 +730,11 @@ deliberate change). `pcell.SUPPORTED` is gone: `profiledata.tested_commits(famil
 `pick_pdk` prefers one of them for a bare PDK name (for GF180 and IHP too now), and `pixi run pdk` (`python -m undine
 pdk enable sky130`) and `setup.sh` (`python -m undine pdk tested FAMILY`) name no commit of their own.
 
+A tested `[[pdk]]` entry can narrow its coverage with `verified_variants`, a nonempty list of distinct variants
+declared by the package. Omitting it keeps the family-wide default. The list cannot grant verification to an
+untested package. For IHP, `e73adb40` covers both processes and `89d42ee6` covers only SG13G2.
+`profiledata.tested_commits(family, variant)` filters the ordered list for project selection.
+
 ## Licences
 
 `license` (SPDX) is required to publish; PDK licences come from the profile package. `pkg licenses PROJECT` lists the

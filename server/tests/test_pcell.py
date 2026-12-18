@@ -229,3 +229,33 @@ def test_ihp_pcell_origin_survives_save_and_reuse(tmp_path, monkeypatch):
     assert json.loads(meta) == expected
     monkeypatch.setattr(pcell, "generate", lambda *args: pytest.fail("regenerated an existing PCell"))
     assert pcell_variant(pdk, db, "nmos", params) == name
+
+
+def test_sg13cmos5l_switch_reuses_only_the_matching_geometry(tmp_path, monkeypatch):
+    from installed_pdks import installed_pdks
+    from undine.layouts import sdl
+    from undine.server.api import Server
+    from undine.pdks import profiledata
+    pdks = installed_pdks()
+    g2, c5 = (pick_pdk(pdks, name) for name in ("ihp-sg13g2", "ihp-sg13cmos5l"))
+    if (not g2 or not c5 or g2.commit != c5.commit or not pcell.python_exe()
+            or profiledata.revision_warning(c5.name, c5.commit)):
+        pytest.skip("both IHP variants on e73adb40 and the PCell environment are needed")
+    srv = Server(tmp_path / "projects", pdks, [tmp_path])
+    project = srv.store.create("p", g2.id)
+    project.create_library("lib")
+    names = {}
+    for step, pdk in enumerate((g2, c5, g2)):
+        project.set_pdk(pdk.id)
+        srv.dbs.clear()   # reopen the same library as the set-pdk endpoint does
+        db = srv.db("p", "lib")
+        if step == 2:
+            monkeypatch.setattr(pcell, "generate", lambda *args: pytest.fail("regenerated the original device"))
+        for dev in ("nmos", "pmos"):
+            name = sdl.pcell_variant(db.pdk, db, dev, {"w": "1u", "l": "0.13u"})
+            assert name == names.setdefault((pdk.id, dev), name)
+            meta = next(m for m in db.cell(name).each_meta_info() if m.name == sdl.PCELL_META)
+            info = json.loads(meta.value)
+            assert info["pdk"] == pdk.id and info["technology"] == pdk.name.removeprefix("ihp-")
+            assert info["commit"] == pdk.commit
+    assert len(set(names.values())) == 4

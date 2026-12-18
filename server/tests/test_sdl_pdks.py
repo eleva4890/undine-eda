@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest  # noqa: E402
 
 from undine.agents import agent_tools as T  # noqa: E402
-from undine.pdks import pcell  # noqa: E402
+from undine.pdks import pcell, profiledata  # noqa: E402
 from undine.schematics import schematic
 from undine.layouts import sdl
 from undine import tools
@@ -60,6 +60,8 @@ def test_ihp_devices_map_to_its_pcells(props, want):
 CASES = {
     "gf180mcuD": [("symbols/nfet_03v3.sym", {"W": "4u", "L": "0.5u", "nf": "2"}, "nfet_03v3", 4.0),
                   ("symbols/pfet_03v3.sym", {"W": "4u", "L": "0.5u", "m": "2"}, "pfet_03v3", 8.0)],
+    "ihp-sg13cmos5l": [("sg13cmos5l_pr/sg13_lv_nmos.sym", {"w": "4u", "l": "0.13u", "ng": "2"}, "sg13_lv_nmos", 4.0),
+                       ("sg13cmos5l_pr/sg13_lv_pmos.sym", {"w": "2u", "l": "0.13u", "m": "2"}, "sg13_lv_pmos", 4.0)],
     "ihp-sg13g2": [("sg13g2_pr/sg13_lv_nmos.sym", {"w": "1u", "l": "0.13u"}, "sg13_lv_nmos", 1.0),      # one gate: a contact all the same
                    ("sg13g2_pr/sg13_lv_nmos.sym", {"w": "4u", "l": "0.13u", "ng": "2"}, "sg13_lv_nmos", 4.0),
                    ("sg13g2_pr/sg13_lv_pmos.sym", {"w": "2u", "l": "0.13u", "m": "2"}, "sg13_lv_pmos", 4.0)],
@@ -76,6 +78,8 @@ def _wait(job):
 def test_strapped_devices_are_one_drc_clean_device(name):
     pdks = installed_pdks()
     pdk = next((p for p in pdks.values() if p.name == name and pcell.available(p)), None)
+    if name == "ihp-sg13cmos5l" and pdk and profiledata.revision_warning(name, pdk.commit):
+        pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
     if pdk is None or not tools.find("klayout"):
         pytest.skip(f"{name}, its PCell environment or KLayout is not installed")
     root = Path(tempfile.mkdtemp())
