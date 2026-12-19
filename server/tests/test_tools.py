@@ -177,6 +177,7 @@ def fake_repo(tmp_path, monkeypatch):
     def no_package(name):
         raise importlib.metadata.PackageNotFoundError(name)
     monkeypatch.setattr(importlib.metadata, "version", no_package)     # a checkout run without installing
+    monkeypatch.delenv("UNDINE_COMMIT", raising=False)
     tools.undine_version.cache_clear()
     yield repo
     tools.undine_version.cache_clear()
@@ -197,6 +198,21 @@ def test_undine_version_without_git_and_in_a_checkout(fake_repo, monkeypatch):
     assert tools.undine_version() == "9.8.7"                  # cached: asked once per server
     monkeypatch.setenv("PATH", str(fake_repo / "no-bin"))     # git not installed: never raises
     assert tools._undine_version(fake_repo) == "9.8.7"
+
+
+def test_undine_version_outside_a_checkout_takes_the_commit_the_build_gave(fake_repo, monkeypatch):
+    """The Docker image has no .git: the workflow passes the commit (UNDINE_COMMIT), so runs, locks and doctor say
+    which Undine made them. A checkout's own commit wins; text that is no commit is left out."""
+    monkeypatch.setenv("UNDINE_COMMIT", "0838CE0C95B66E3E0FA82564ADF9027038611C29")
+    assert tools.undine_version() == "9.8.7 (0838ce0)"
+    for bad in ("", "dev", "0838ce", "0838ce0 + local"):
+        monkeypatch.setenv("UNDINE_COMMIT", bad)
+        assert tools._undine_version(fake_repo) == "9.8.7"
+    monkeypatch.setenv("UNDINE_COMMIT", "0838ce0")
+    _git(fake_repo, "init", "-q")
+    _git(fake_repo, "add", ".")
+    _git(fake_repo, "commit", "-q", "-m", "one")
+    assert "0838ce0" not in tools._undine_version(fake_repo)
 
 
 def test_pixi_lock_sha_only_inside_the_checkouts_pixi_environment(fake_repo, tmp_path, monkeypatch):

@@ -336,7 +336,9 @@ default the cores but two; [settings](../reference/cli.md#configuration-environm
 gives its `job` and `state` (`queued` with its `queue_position`, or `running` with `elapsed_s`) and how to go on.
 `wait_for(events=["job:<id>"], timeout_s=1800)` waits for it, `run_simulation(lib, cell, job="<id>")` returns its
 results (with any `signals`, `output`, `spectrum`), and `cancel_job(job)` stops a run of the agent's own (in its
-changeset, or started by its session). A run stops at its time limit (1 h by default): `time_limit_s` on
+changeset, or started by its session). It also stops a run started in the project by a session that has ended
+(`undine session end`, or one the server forgot), which no agent could stop otherwise; the run's status says who
+stopped it. A run stops at its time limit (1 h by default): `time_limit_s` on
 `run_simulation`, `check_specs` and `sweep` allows a longer one (up to 12 h by default). On timeout or cancel ngspice
 is terminated, then killed.
 
@@ -610,7 +612,8 @@ undine session end
 - **Arguments.** `key=value` is a string, `key:=json` any JSON value, and `key=@path` the text of a file.
   `key:=@path` is the JSON value in a file, and `--json @path` (or `--json -` for stdin) all the arguments as one
   object, for long lists such as `batch` ops. A yes / no argument also takes `key=true` / `key=false` (`move=false`
-  is false).
+  is false). Where a tool takes a list, `key=a` is the list of one, and a JSON list is that list with `=` too
+  (`replace='["a","b"]'`).
 - **Output.** The result prints as JSON. The exit code is 1 when a tool refuses (its message on stderr) and 2 when
   Undine cannot be reached.
 - **Request ids.** Each call first prints its request id on stderr (`undine: request id ...`). When a call is cut off

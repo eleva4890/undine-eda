@@ -155,6 +155,7 @@ class Sessions:
                 else:
                     self._seed()
             srv.leases.on_stop = self.save
+            srv.mcp_sessions = self        # cancel_job: a job whose session has ended can be stopped by another
 
     def new(self, client: str) -> str:
         sid = uuid.uuid4().hex

@@ -180,8 +180,16 @@ def _args(t: dict, a: dict) -> dict:
 def _conform(s: dict, v, path: str, lone: bool = True):
     """v in the shape of schema s, or ToolError saying how it differs. A lone plain value where a list that holds plain
     values is expected becomes that list (signals=out, objects=M5 from the shell), except as an item of a list
-    ([[x, y], ...]) or where the schema takes the value itself (replace: true)."""
+    ([[x, y], ...]) or where the schema takes the value itself (replace: true). A JSON list sent as text where a list
+    is expected is that list (replace='["a"]' from the shell, which meant replace:=)."""
     alts = s.get("anyOf") or [s]
+    if lone and isinstance(v, str) and v.lstrip().startswith("[") and not any(_takes(x, v) for x in alts) and \
+            any(x.get("type") == "array" for x in alts):
+        try:
+            parsed = json.loads(v)
+        except ValueError:
+            parsed = None
+        v = parsed if isinstance(parsed, list) else v
     if lone and not isinstance(v, (dict, list)) and not any(_takes(x, v) for x in alts) and \
             any(x.get("type") == "array" and any(y.get("type") in SCALARS for y in (x.get("items") or {}).get("anyOf")
                                                  or [x.get("items") or {}]) for x in alts):
@@ -3331,9 +3339,10 @@ def _import_layout(c: ToolCtx, a: dict):
             res = db.import_cells(path, src, replace)
     except layout.CellClash as e:
         raise ToolError(f"{e}: nothing was imported. To replace them with the file's, call again with replace: "
-                        f"{json.dumps(e.cells)} (the review shows each replaced cell's shapes and instances). To keep "
-                        f"both, import into a library of its own (create_library) and place from there with "
-                        f"place_cell(child_lib=...), or let the generator name its cells differently") from e
+                        f"{json.dumps(e.cells)} (from the shell: replace:='{json.dumps(e.cells)}'; the review shows "
+                        f"each replaced cell's shapes and instances). To keep both, import into a library of its own "
+                        f"(create_library) and place from there with place_cell(child_lib=...), or let the generator "
+                        f"name its cells differently") from e
     except (KeyError, ValueError, PermissionError, RuntimeError) as e:
         raise ToolError(str(e).strip("'\"")) from e
     c.writes += 1
@@ -3833,12 +3842,22 @@ def _sim_job(c: ToolCtx, lib: str, cell: str, jid: str):
     return job
 
 
+def _session_gone(c: ToolCtx, owner) -> bool:
+    """owner ("mcp:<session>[:<agent>]") is an MCP session the server no longer has: it ended (undine session end), or
+    was forgotten (KEEP_S). No agent is left that can stop the jobs it started."""
+    sessions = getattr(c.srv, "mcp_sessions", None)
+    return sessions is not None and isinstance(owner, str) and owner.startswith("mcp:") and \
+        not sessions.knows(owner.split(":")[1])
+
+
 def cancel_job(c: ToolCtx, a: dict):
-    """Stops a queued or running job of yours: in your changeset's working copy, or one you started in the project."""
+    """Stops a queued or running job of yours: in your changeset's working copy, or one you started in the project.
+    Also one started in the project by an MCP session that has ended: the status records who stopped it."""
     job, proj = _find_job(c, a.get("job"))
     st = job.status()
     mine = c.changeset and proj == c.work and not c.reading       # in another's changeset: only what you started
-    if not mine and (st.get("owner") is None or st.get("owner") != c.owner):
+    orphan = not mine and proj == c.project and st.get("owner") != c.owner and _session_gone(c, st.get("owner"))
+    if not mine and not orphan and (st.get("owner") is None or st.get("owner") != c.owner):
         raise ToolError(f"job {job.id} is the project's, not one of yours (in your changeset, or started by this session or "
                         "this agent of it); "
                         "the person can stop it in Undine")
@@ -3850,9 +3869,11 @@ def cancel_job(c: ToolCtx, a: dict):
                     "they are being stopped"}
         return {"job": job.id, "state": state, "note": "it is not running: nothing to stop"
                 + (f" ({now.get('error')})" if state == "interrupted" and now.get("error") else "")}
-    if not c.srv.jobs.cancel(job):
+    why = f"stopped by {c.actor} ({c.owner}): the session that started it ({st['owner']}) has ended" if orphan else None
+    if not c.srv.jobs.cancel(job, why):
         raise ToolError(f"job {job.id} is {state} but not in this server's hands; nothing to stop")
-    return {"job": job.id, "state": "cancelled", "was": st["state"], "title": st.get("title")}
+    return {"job": job.id, "state": "cancelled", "was": st["state"], "title": st.get("title"),
+            **({"note": f"started by {st['owner']}, a session that has ended"} if orphan else {})}
 
 
 # ---------------------------------------------------------------------------------- specs (specs.py)
@@ -5964,7 +5985,8 @@ TOOLS: list[dict] = [
                     "working copy, or one this session started in the project. Its ngspice is terminated (then killed); "
                     "the job is marked cancelled. Stop outdated runs (the testbench changed) so they do not take the "
                     "machine others share. A job that has ended but left processes running (a changeset cannot be "
-                    "closed while they run) has those stopped.",
+                    "closed while they run) has those stopped. Also one started in the project by a session that has "
+                    "ended (undine session end, or one the server forgot): its status records who stopped it.",
      "input_schema": _obj({"job": S}, ["job"])},
     {"name": "extract_parasitics", "write": False, "fn": extract_parasitics,
      "description": "Extract a layout cell with its parasitics (Magic, once DRC and LVS are clean: on a layout whose LVS does not "

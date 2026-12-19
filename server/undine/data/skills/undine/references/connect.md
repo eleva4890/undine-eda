@@ -43,8 +43,8 @@ undine session end                             # let go of the session; the chan
 - **Argument syntax**: `key=value` is a string, `key:=json` any JSON value (number, list, object, `true`),
   `key=@path` the text of a file, and `key:=@path` the JSON value in a file (`instances:=@cells.json`). `--json
   '{...}'` (`--json -` for stdin, `--json @args.json` from a file) passes them all at once. A lone value where a
-  tool takes a list of names is that list (`signals=out`, `objects=M5`), and `key=true` / `key=false` is a yes / no
-  (`move=false` is false).
+  tool takes a list of names is that list (`signals=out`, `objects=M5`), a JSON list where a tool takes a list is
+  that list with `=` too (`replace='["a","b"]'`), and `key=true` / `key=false` is a yes / no (`move=false` is false).
 - **Output**: the result is printed as JSON (`--raw` keeps the tool's own text), at most 25000 characters: a longer
   one is shortened inside and stays valid JSON ([Long results](#long-results)). `--max-chars N` (or
   `$UNDINE_MAX_CHARS`) changes that; `--max-chars 0` prints all of it, for a file or `jq`.
@@ -76,7 +76,9 @@ undine session end                             # let go of the session; the chan
   changeset without taking its write lock or making it yours. See [verification.md](verification.md).
 - **Server restarts**: a call whose `--session` already had a session with that server, made while it restarts,
   waits until it is back (up to 120 s, `$UNDINE_RESTART_WAIT_S`; also over `--ssh`) and is sent again with the same
-  request id, so a write is done once. A call with a new `--session` name says at once that Undine is not running.
+  request id, so a write is done once; it says so on stderr when the wait starts. If the server does not come back,
+  check `--url` / `$UNDINE_URL` before starting one. A call with a new `--session` name says at once that Undine is not
+  running.
   Simulations go on. A `wait_for` in flight answers `"stopping": true` when the server stops: wait again.
 
 ## Python

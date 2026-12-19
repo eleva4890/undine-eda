@@ -162,6 +162,12 @@ def test_schemas_show_what_lists_hold_and_wrong_shapes_are_usage_errors():
     assert T._args(T.BY_NAME["run_simulation"], {"signals": "out", "lib": "l"}) == {"signals": ["out"], "lib": "l"}
     assert T._args(T.BY_NAME["import_layout"], {"replace": True})["replace"] is True        # a list or true
     assert T._args(T.BY_NAME["import_layout"], {"replace": "c1"})["replace"] == ["c1"]
+    # a JSON list sent as text (replace='["a"]' from the shell, which meant replace:=) is that list, not one name
+    assert T._args(T.BY_NAME["import_layout"], {"replace": ' ["a", "b"]'})["replace"] == ["a", "b"]
+    assert T._args(T.BY_NAME["run_simulation"], {"signals": '["out"]'})["signals"] == ["out"]
+    assert T._args(T.BY_NAME["run_simulation"], {"signals": "[out"})["signals"] == ["[out"]     # not JSON: a name
+    with pytest.raises(T.ToolError, match=r"points\[0\] is a number"):
+        T._args(T.BY_NAME["add_path"], {"points": "[0, 1]"})
     for tool in ("get_design_context", "delete_objects"):                                  # names or {kind, id}
         assert T._args(T.BY_NAME[tool], {"objects": "xgn2"}) == {"objects": ["xgn2"]}
     # a plain name is an instance to delete, alone too (objects=R1 from the shell); before, a string here was an

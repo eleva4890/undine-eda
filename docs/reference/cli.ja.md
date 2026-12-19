@@ -112,7 +112,9 @@ Undine を再起動しても(変更を反映するための `./scripts/restart.s
   `UNDINE_RESTART_WAIT_S`(120 秒)まで同じリクエスト ID で送り直すので、書き込みが二重になることはありません。`--ssh` でも
   同じです(転送が接続を受けてから閉じるので、二度送っても害のない呼び出しは、転送越しにサーバーが応答するまで待ちます)。
   サーバーが止まっている間に実行した `undine call` も、その `--session` にそのサーバーとのセッションがあれば戻るまで待ちます
-  (新しいセッション名なら、Undine が動いていないとすぐに伝えます)。1 つの `--session` を共有するエージェント(それぞれ
+  (新しいセッション名なら、Undine が動いていないとすぐに伝えます)。待ち始めるときは標準エラーに 1 行表示します
+  (`... waiting up to 120 s for it to restart`)。戻らなければ Undine が動いていないと伝え、`--url` や `UNDINE_URL` の誤りでも
+  同じに見えることを添えます。1 つの `--session` を共有するエージェント(それぞれ
   `agent=NAME`)は、セッションファイルの中で互いの変更セットを消し合いません。名前付きの `--session` はその名前のエージェントです。
   この版より前に(名前なしで)変更セットを開いたセッションは、次の呼び出しでその名前のまま続け、書き込みのロックも引き継ぎます。
   これは一度だけで、そのセッションが後で `agent=""` で開いた変更セットは、名前なしのエージェントのものです。
@@ -154,6 +156,7 @@ ngspice はそれが起動したものと一緒に終了させます。1 つの�
 | `UNDINE_CACHE` | `$XDG_CACHE_HOME/undine`(`~/.cache/undine`) | 縮小したモデルライブラリ(`models/`)と、直したスタンダードセルの SPICE(`cells/`。[SKY130 のアンテナダイオード](../guide/verification.ja.md#pdk-models-in-a-simulation))の置き場所。ライブラリのファイルが変わると作り直し、30 日使われなければ消します。コンパイルした Verilog-A モデルにはもう使いません。それはストア(`build/`。`UNDINE_STORE` を参照)に置きます。以前の Undine がここの `osdi/<PDK の id>/` にコンパイルしたモデルは、`./setup.sh osdi` がストアに移すまで、ここでも見つけます |
 | `UNDINE_SIM_TIMEOUT`、`UNDINE_SIM_TIMEOUT_MAX` | `3600`、`43200` | 呼び出し側が `time_limit_s` を指定しないときにシミュレーションが走れる秒数と、指定できる最大の秒数。超えると ngspice を止めます |
 | `UNDINE_LIBRELANE` | PATH 上の `librelane`、なければ `nix-shell ~/librelane --run` | LibreLane の実行方法。実行ファイル、または `--run` で終わるラッパー(例: `nix-shell /path/to/librelane --run`)、またはそのコンテナを実行するスクリプト([LibreLane](../guide/rtl.ja.md#librelane-rtl-to-gds)) |
+| `UNDINE_COMMIT` | なし(Docker イメージではビルド元のコミット) | Undine を git のチェックアウトの外で動かすとき、実行・ロック・`doctor` が Undine のバージョンの後に記録するコミット(`0.1.0 (0838ce0)`)。チェックアウトでは、そのコミットが優先されます |
 | `UNDINE_HOME` | `~/.undine` | ユーザーごとのファイル: UI で追加した接続(`connections.json`、キーを含む)、起動役が起動したサーバーのログ、[ストア](data.ja.md#the-store) |
 | `UNDINE_STORE` | `$UNDINE_HOME/store` | ストアだけの場所: 依存関係のファイル、残した git リポジトリ、PDK のハッシュ、コンパイルした Verilog-A モデル([ストア](data.ja.md#the-store)) |
 | `UNDINE_STORE_LINK` | `link` | `copy`: 依存関係をストアへのハードリンクではなく読み取り専用のコピーで入れる |
