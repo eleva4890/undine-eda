@@ -123,9 +123,20 @@ def _slug(v) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "p", str(v)).strip("p")[:12]
 
 
-def gen_version(pcell: str, params: dict) -> int:
-    """The generation a variant's geometry is of (cell_name embeds it): GEN_VERSION, or 4 for a mim_cap with a side
-    below MIM_CLAMP_UM, drawn as asked since the clamp was lowered (the larger ones keep their names: unchanged)."""
+# The IHP decks read these device identifiers on 63/0. Tap generators also put a copy on a drawing layer.
+IHP_DEVICE_LABELS = {"moscap_n": "moscap_n", "moscap_p": "moscap_p", "ptap1": "sub!", "ntap1": "well"}
+
+
+def _keep_text(pdk: Pdk | None, pcell: str) -> bool:
+    # Other IHP PCells can contain guard-ring labels that would introduce extra LVS devices.
+    return getattr(pdk, "family", None) == "ihp-sg13" and pcell in IHP_DEVICE_LABELS
+
+
+def gen_version(pcell: str, params: dict, pdk: Pdk | None = None) -> int:
+    """Change the name only where the generated content changes (including device labels)."""
+    if _keep_text(pdk, pcell):
+        return 5
+    # Generation 4 lowered the minimum side length of mim_cap.
     if pcell == "mim_cap":
         try:
             if min(float(params.get(k, MIM_CLAMP_UM)) for k in ("w", "l")) < MIM_CLAMP_UM:
@@ -148,7 +159,7 @@ def _origin(pdk: Pdk | None) -> dict:
 
 
 def cell_name(pcell: str, params: dict, pdk: Pdk | None = None) -> str:
-    key = [gen_version(pcell, params), params]
+    key = [gen_version(pcell, params, pdk), params]
     if origin := _origin(pdk):
         key.append(origin)
     h = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
@@ -167,6 +178,8 @@ def generate(pdk: Pdk, pcell: str, params: dict) -> tuple[Path, str, dict]:
     name = cell_name(pcell, params, pdk)
     tmp = Path(tempfile.mkdtemp(prefix="undine-pcell-")) / f"{name}.oas"
     sp = spec(pdk)
+    if _keep_text(pdk, pcell):
+        sp["keep_text"] = True
     if origin := _origin(pdk):
         sp = {**sp, "origin": origin}
     out = _run(sp, ["gen", pcell, json.dumps(params), str(tmp), name]).strip().splitlines()

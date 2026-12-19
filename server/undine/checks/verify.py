@@ -25,6 +25,7 @@ from undine.checks import stdcells
 from undine.store import provenance
 from undine import tools
 from undine.pdks.pdk import Pdk
+from undine.pdks.pcell import IHP_DEVICE_LABELS
 from undine.simulation.sim import Job, Jobs, new_run, stop
 
 def decks(pdk: Pdk | None) -> dict:
@@ -186,7 +187,8 @@ def start_lvs(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, cell
         gds = job.path / "input.gds"
         opts = options or {}
         _export(stdcells.layout_for_lvs(layout, cell, pdk) or layout, cell, gds,
-                top_labels_only=pdk.profile.lvs_rd(opts, pdk.name).get("run_mode") == "flat")
+                top_labels_only=pdk.profile.lvs_rd(opts, pdk.name).get("run_mode") == "flat",
+                ihp_devices=getattr(pdk, "family", None) == "ihp-sg13")
         sch = job.path / "schematic.spice"
         if isinstance(schematic_netlist, Path):
             sch.write_text(schematic_netlist.read_text())
@@ -228,7 +230,8 @@ def erc(d: Path, taps: list) -> dict:
         return {"error": f"{type(e).__name__}: {e}"}
 
 
-def _export(layout: kdb.Layout, cell: str, dest: Path, top_labels_only: bool = False) -> None:
+def _export(layout: kdb.Layout, cell: str, dest: Path, top_labels_only: bool = False,
+            ihp_devices: bool = False) -> None:
     c = layout.cell(cell)
     if c is None:
         raise KeyError(f"no layout cell {cell}")
@@ -237,10 +240,14 @@ def _export(layout: kdb.Layout, cell: str, dest: Path, top_labels_only: bool = F
         # two names (VGND|VSS) and keep it from joining the substrate net of the same name
         layout = layout.dup()
         c = layout.cell(cell)
+        # IHP uses 63/0 for device recognition, not for naming nets.
+        markers = layout.find_layer(63, 0) if ihp_devices else None
         for sub in layout.each_cell():
             if sub.cell_index() != c.cell_index():
                 for li in layout.layer_indexes():
                     for sh in [x for x in sub.shapes(li).each() if x.is_text()]:
+                        if li == markers and sh.text.string in IHP_DEVICE_LABELS.values():
+                            continue
                         sub.shapes(li).erase(sh)
     opt = kdb.SaveLayoutOptions()
     opt.format = "GDS2"

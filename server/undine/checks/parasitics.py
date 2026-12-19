@@ -215,7 +215,8 @@ def start(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, cell: st
                            **res, "schematic_ports": ports, **(meta or {})})
     with verify._launch_setup(jobs, job):
         names = lvs_names(jobs.runs_dir(project_path), pdk, lib, cell, (meta or {}).get("inputs"), ports, elements)
-        export_flat(layout, cell, job.path / "input.gds", names.get("labels"))
+        source = magicflow.extraction_layout(layout, cell, pdk, top_only=True)
+        export_flat(source, cell, job.path / "input.gds", names.get("labels"))
         mims = [{"model": m.model, "cap": m.cap, **{k: pdk.profile.layers[getattr(m, k)] for k in ("bottom", "via", "top")},
                  "af": af} for m in pdk.profile.mims if (af := tech_overlap(rc.with_suffix(".tech"), m.planes)) is not None]
         argv = [exe, "-dnull", "-noconsole", "-rcfile", str(rc), "pex.tcl"]

@@ -259,3 +259,65 @@ def test_sg13cmos5l_switch_reuses_only_the_matching_geometry(tmp_path, monkeypat
             assert info["pdk"] == pdk.id and info["technology"] == pdk.name.removeprefix("ihp-")
             assert info["commit"] == pdk.commit
     assert len(set(names.values())) == 4
+
+
+def test_snap_keeps_flattened_text_and_snaps_only_geometry(tmp_path):
+    import klayout.db as kdb
+    from undine.pdks import pcell_worker
+
+    ly = kdb.Layout()
+    child, top = ly.create_cell("child"), ly.create_cell("top")
+    mixed, labels = ly.layer(40, 0), ly.layer(63, 0)
+    text = kdb.Text("sub!", kdb.Trans(2, False, 11, 17), 50, 2)
+    text.halign, text.valign = kdb.Text.HAlignRight, kdb.Text.VAlignTop
+    for li in (mixed, labels):
+        child.shapes(li).insert(text)
+        child.shapes(li).insert(text)
+    child.shapes(mixed).insert(kdb.Box(1, 1, 14, 18))
+    transform = kdb.Trans(1, True, 100, 200)
+    top.insert(kdb.CellInstArray(child.cell_index(), transform))
+    top.flatten(True)
+    pcell_worker._snap(kdb, top, 5, keep_text=True)
+    for li in (mixed, labels):
+        texts = [s.text for s in top.shapes(li).each() if s.is_text()]
+        assert texts == [text.transformed(transform)] * 2
+    assert kdb.Region(top.shapes(mixed)).bbox() == transform * kdb.Box(0, 0, 15, 20)
+
+
+def test_generation_changes_only_for_ihp_device_labels(tmp_path):
+    from undine.layouts.sdl import Sdl
+    from undine.pdks.pdk import Pdk
+
+    g2 = Pdk("ihp-sg13g2", "ihp-sg13", None, tmp_path)
+    sdl = Sdl(g2, None, tmp_path / "cap.sch", None)
+    for kind in ("moscap_n", "moscap_p", "ptap1", "ntap1"):
+        old = pcell.cell_name(kind, {})
+        dev = {"kind": "pcell", "pcell": kind, "params": {}}
+        assert pcell.gen_version(kind, {}, g2) == 5
+        assert sdl._state(dev, [{"cell": old}])[0] == "stale"
+        for name, family in (("sky130A", "sky130"), ("gf180mcuD", "gf180mcu")):
+            assert pcell.cell_name(kind, {}, Pdk(name, family, None, tmp_path)) == old
+    for kind in ("nmos", "pmos", "rhigh"):
+        assert pcell.gen_version(kind, {}, g2) == 3
+
+
+def test_magic_filters_only_paired_identifiers_in_generated_taps(tmp_path):
+    import klayout.db as kdb
+    from undine.checks import magicflow
+    from undine.pdks.pdk import Pdk
+
+    pdk = Pdk("ihp-sg13g2", "ihp-sg13", None, tmp_path)
+    ly = kdb.Layout()
+    top, tap = ly.create_cell("top"), ly.create_cell("tap")
+    top.insert(kdb.CellInstArray(tap.cell_index(), kdb.Trans()))
+    tap.add_meta_info(kdb.LayoutMetaInfo("undine.pdks.pcell", '{"pcell":"ptap1"}', None, True))
+    marker, draw = ly.layer(63, 0), ly.layer(40, 0)
+    for c in (top, tap):
+        for li in (marker, draw):
+            c.shapes(li).insert(kdb.Text("sub!", kdb.Trans()))
+    tap.shapes(draw).insert(kdb.Text("sub!", kdb.Trans(10, 20)))
+    tap.shapes(draw).insert(kdb.Text("VSS", kdb.Trans()))
+    copy = magicflow.extraction_layout(ly, "top", pdk)
+    assert tap.shapes(draw).size() == 3 and copy.cell("top").shapes(draw).size() == 1
+    assert copy.cell("tap").shapes(marker).size() == 1
+    assert sorted(s.text.string for s in copy.cell("tap").shapes(draw).each()) == ["VSS", "sub!"]
