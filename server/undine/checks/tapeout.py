@@ -1143,7 +1143,9 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-_BUNDLE_NAME = re.compile(r"^[A-Za-z0-9_$][A-Za-z0-9_$.-]*$")
+def valid_bundle_name(name: str) -> bool:
+    """One ASCII path component shared by bundle export and download."""
+    return bool(name) and name.isascii() and name[0] not in ".-" and all(c.isalnum() or c in "_$.-" for c in name)
 
 
 def _bundle_dir(project_path: Path, target: str, top: str, out_dir=None) -> Path:
@@ -1153,11 +1155,11 @@ def _bundle_dir(project_path: Path, target: str, top: str, out_dir=None) -> Path
     apart from the real tile's)."""
     if target not in TARGETS:
         raise KeyError(f"unknown target {target}")
-    if not _BUNDLE_NAME.match(top or ""):
+    if not valid_bundle_name(top):
         raise ValueError(f"the top cell's name {top!r} names the bundle's directory and files: use letters, digits, "
                          "_, $, . and - only, not starting with . or -")
     sub = str(out_dir or "").strip() or target
-    if not all(_BUNDLE_NAME.fullmatch(x) for x in sub.split("/")):          # no .., no absolute path
+    if not all(valid_bundle_name(x) for x in sub.split("/")):          # no .., no absolute path
         raise ValueError(f"out_dir {out_dir!r} is a folder under <project>/tapeout/: names of letters, digits, _, $, . "
                          "and - separated by /, none starting with . or -")
     root = os.path.realpath(project_path / "tapeout")

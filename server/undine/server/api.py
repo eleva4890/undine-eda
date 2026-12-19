@@ -4670,8 +4670,9 @@ def create_app(srv: Server, static_dir: Path | None) -> FastAPI:
         export that named its folder (out_dir)."""
         try:
             *folder, name = path.split("/")
-            if not folder or not re.fullmatch(r"[A-Za-z0-9_$.-]+\.zip", name) or \
-                    not all(re.fullmatch(r"[A-Za-z0-9_$][A-Za-z0-9_$.-]*", x) for x in folder):
+            if not folder or not name.endswith(".zip") or not tapeout.valid_bundle_name(name[:-4]):
+                raise KeyError("bad name")
+            if not all(tapeout.valid_bundle_name(x) for x in folder):
                 raise KeyError("bad name")
             base = (srv.project(project).path / "tapeout").resolve()
             f = (base / path).resolve()

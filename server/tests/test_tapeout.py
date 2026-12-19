@@ -611,6 +611,15 @@ def test_export_api_takes_out_dir_and_serves_the_zip_from_it(monkeypatch):
                       ).status_code == 400, no
     for bad in (r["zip"], f"scratch/..%2F..%2Fproject.json", "scratch/x.txt", f".x/{r['zip']}"):
         assert c.get(f"/api/p/p/tapeout/download/{bad}").status_code == 404, bad
+    # Check actual files, so a missing file cannot mask a validation error.
+    base = srv.project("p").path / "tapeout"
+    for path, status in (("a$b/sub.dir/$chip-1.zip", 200), ("scratch/.hidden.zip", 404),
+                         ("scratch/-chip.zip", 404), ("scratch/.zip", 404), ("scratch/chip.ZIP", 404),
+                         ("scratch/chip.txt", 404), ("scratch/é.zip", 404), ("-bad/chip.zip", 404)):
+        f = base / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(got.content)
+        assert c.get(f"/api/p/p/tapeout/download/{path}").status_code == status, path
     shutil.rmtree(root)
 
 
