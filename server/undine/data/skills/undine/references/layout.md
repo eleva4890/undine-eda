@@ -161,10 +161,11 @@ After changing a W / L / nf in the schematic, sync, then repair the routing that
   `include_baseline: true` or `cells` takes them). `dry_run` lists them. A cell of yours, or one still placed, is
   refused. It is recorded with each cell's content (a restore brings them back). `run_checks` skips such cells anyway
   and counts them in `skipped_unused_cells`.
-- `delete_cell(lib, cell, views?, dry_run?, reason)` deletes a cell of yours that is no longer needed (an emptied
-  pilot): its layout, schematic and / or symbol, by default every view it has. Refused while anything places it
-  (`delete_instances` first). Recorded with the content: a restore brings it back. The cells its layout placed stay
-  (`delete_unused_cells` then). `get_changeset`'s `new_cells` lists every cell your changeset created and still has
+- `delete_cell(lib, cell, views?, intent?, dry_run?, reason)` deletes a cell of yours that is no longer needed (an
+  emptied pilot): its layout, schematic and / or symbol, by default every view it has. Refused while anything places
+  it (`delete_instances` first). Recorded with the content: a restore brings it back. The cells its layout placed stay
+  (`delete_unused_cells` then). Its design intent stays unless `intent: true` (only with its last views): then nothing
+  of the cell is left. `get_changeset`'s `new_cells` lists every cell your changeset created and still has
   (generated variants and their `_par` / `_tie` cells too); any other cell is the baseline's.
 
 ## Assemble a block (inside a changeset)
@@ -173,6 +174,9 @@ A block such as an ADC is put together from cells: the bootstrapped switch, the 
 their own, the SAR logic from standard cells or a LibreLane run.
 
 - `create_library(name, reason)` adds a library to the project, for a block or a generator's cells.
+  `delete_library(name, dry_run?, reason)` deletes one of the project's own libraries with all its cells (a scratch
+  library): refused while another library's schematic places its symbols; recorded with its files, so a restore
+  brings it back. A dependency goes with `propose_dependency` instead.
 - `place_cell(lib, cell, child, x, y, reason)` places a layout cell, its origin at x, y (um):
   - a cell of `lib`; a cell of another library with `child_lib` (copied in with the cells under it; refused when
     `lib` has a cell of that name that differs, a cell under it included; a cell under it that `lib` has with other

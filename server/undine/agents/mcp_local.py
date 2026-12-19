@@ -271,7 +271,12 @@ class Launcher:
                 self.problem = str(e)
                 return False
             self.ui_url = (self.ui_given or self.url).rstrip("/")
+        where = f"{self.remote} on {self.ssh.host}" if self.ssh else self.url
         h = self.health()
+        waited = restarting and h is None and RESTART_WAIT_S > 0
+        if waited:                   # said, so that a shell that times out first knows what the call waited for
+            log(f"Undine at {where} does not answer; waiting up to {RESTART_WAIT_S:g} s for it to restart "
+                "(UNDINE_RESTART_WAIT_S)")
         back = time.monotonic() + (RESTART_WAIT_S if restarting else 0.0)
         while h is None and time.monotonic() < back:
             time.sleep(RESTART_POLL_S)
@@ -292,9 +297,10 @@ class Launcher:
                 time.sleep(0.25)
                 if (h := self.health()):
                     break
-        where = f"{self.remote} on {self.ssh.host}" if self.ssh else self.url
         if h is None:
             self.problem = (f"Undine is not running at {where}" + ("" if self.start or self.ssh else " (starting it is turned off)") +
+                            (f": it did not come back within {RESTART_WAIT_S:g} s (UNDINE_RESTART_WAIT_S). Check that "
+                             "--url or UNDINE_URL names the server" if waited else "") +
                             ". Start it" + (" there" if self.ssh else "") + " with UNDINE_MCP=1 ./scripts/restart.sh")
             return False
         if not h.get("mcp"):
@@ -344,6 +350,10 @@ class Launcher:
                 if not (refused(e) or (self.ssh is not None and again and cut(e) and self.health() is None)):
                     raise
                 why = str(e)
+            if back is None and RESTART_WAIT_S > 0:
+                where = f"{self.remote} on {self.ssh.host}" if self.ssh else self.url
+                log(f"cannot reach Undine at {where} ({why}); waiting up to {RESTART_WAIT_S:g} s for it to restart "
+                    "(UNDINE_RESTART_WAIT_S)")
             back = back or time.monotonic() + RESTART_WAIT_S
             if time.monotonic() >= back:
                 raise Away(f"it was not back after {RESTART_WAIT_S:g} s ({why})")

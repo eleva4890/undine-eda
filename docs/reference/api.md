@@ -573,5 +573,6 @@ POST /api/p/{project}/l/{lib}/tapeout/{cell}/connectivity
 
 Without `blocks`, the floorplan is the cell's placed cells (standard cells left out) and, without `links`, the links
 are the schematic's nets between them and the template pins. Boxes are in um. `ground` and `power` add label names
-to the built-in ones; `tied` names labels tied to a supply or to each other by design. A floorplan group or channel
+to the built-in ones; `tied` names labels tied to a supply or to each other by design. `schematic` is true when the
+cell has a schematic (its nets and ports are checked). A floorplan group or channel
 between a block and template pins names the edge (`tt:top`, `tt:bottom`). A changeset's working copy is the project `{project}~{changeset}`.

@@ -70,7 +70,7 @@ def test_builtin_packages_are_profile_packages_with_a_manifest():
     for name in profiledata.BUILTIN_PACKAGES:
         d = profiledata.BUILTIN / name
         m = manifest.from_dir(d, name)
-        version = "1.0.1" if name == "profile_ihp_sg13" else "1.0.0"
+        version = "1.1.0" if name == "profile_ihp_sg13" else "1.0.0"
         assert m.name == name and str(m.version) == version and m.license == "Apache-2.0"
         assert manifest.select(m.include, [p.name for p in d.iterdir()]) == {"profile.toml", manifest.MANIFEST}
         s = profiledata.load_dir(d)
@@ -88,6 +88,8 @@ def test_verified_and_magic_drc_come_from_undines_table():
     for version in ("1.0.0", "1.0.1"):
         assert tested.flags("ihp-sg13", version, "ihp-sg13g2") == (True, True)
         assert tested.flags("ihp-sg13", version, "ihp-sg13cmos5l") == (False, True)
+    assert tested.flags("ihp-sg13", "1.1.0", "ihp-sg13cmos5l") == (True, True)
+    assert tested.flags("ihp-sg13", "1.1.0", "ihp-sg13g2") == (True, True)
     assert tested.flags("sky130", "1.0.0", "sky130") == (True, True)
     # a profile version this Undine has not tested: not verified, Magic DRC as the newest it has
     assert tested.flags("sky130", "1.3.0", "sky130") == (False, True)
@@ -424,3 +426,20 @@ def test_a_bare_pdk_name_keeps_the_version_the_lock_pins(tmp_path, variant, fami
     deps.write_lock(prj.path, {"format": 2, "tools": {}, "libraries": {},
                                "pdk": {"id": old.id, "variant": variant, "commit": old.version}})
     assert ProjectStore(tmp_path / "projects", pdks).get("p").pdk is old    # the pin, not the newly preferred one
+
+
+def test_verified_variants_limit_tested_commits_without_granting_verification():
+    family = "ihp-sg13"
+    new, old = profiledata.tested_commits(family)
+    assert profiledata.tested_commits(family, "ihp-sg13g2") == (new, old)
+    assert profiledata.tested_commits(family, "ihp-sg13cmos5l") == (new,)
+    assert profiledata.tested_commits("sky130", "sky130A") == profiledata.tested_commits("sky130")
+    doc = mini(tail=f'[[pdk]]\ncommit = "{new}"\ntested = true\nverified_variants = ["sky130A"]')
+    assert not load(doc, version="9.0.0").profiles["sky130"].verified
+
+
+@pytest.mark.parametrize("value", ['"sky130A"', '[123]', '["sky130B"]', '["sky130A", "sky130A"]', '[]'])
+def test_bad_verified_variants_are_rejected(value):
+    commit = "a" * 40
+    refused(mini(tail=f'[[pdk]]\ncommit = "{commit}"\ntested = true\nverified_variants = {value}'),
+            "verified_variants")

@@ -1387,8 +1387,8 @@ Edge 88、Firefox 78、Safari 14 以降)向けにビルドしています。Undi
 ### どの PDK に対応していますか?
 
 SkyWater SKY130、GlobalFoundries GF180MCU、IHP SG13G2 です。[ciel](https://github.com/fossi-foundation/ciel) で入れ、それぞれデッキ、
-モデル、コーナー、PCell が使えます。ciel が SG13G2 と一緒に入れる SG13CMOS5L は未検証です。DRC は
-設定してあり、LVS とシミュレーションは設定してありますが実行したことがなく、PCell はありません。ほかのファミリーの PDK も一覧には
+モデル、コーナー、PCell が使えます。ciel が SG13G2 と一緒に入れる SG13CMOS5L は `e73adb40` で低電圧 MOS の PCell、
+インバータの KLayout DRC/LVS と ngspice の DC 解析を確認しています。ほかのファミリーの PDK も一覧には
 出ますが、[プロファイル](guide/pdks.md#pdk-profiles) が必要な機能は使えません。動作確認したバージョンは
 [サポートしている PDK](guide/pdks.md#supported-pdks) に、コマンドは [PDK のインストール](guide/pdks.md#installing-a-pdk) にあります。
 

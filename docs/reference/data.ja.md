@@ -102,10 +102,10 @@ Undine の外でライブラリのレイアウトを読むには、その `<cell
 
 プロジェクトのファイルは git で管理する前提です。回路図はテキストで、レイアウトのセルは別々のファイルで、保存しても変わっていないセルには触れません。
 `python -m undine git-setup PROJECT` は、プロジェクトのディレクトリを git リポジトリにし(すでにリポジトリの中ならそれを使い)、ジョブの結果、提出用バンドル、
-エージェントのログ、インストールした依存関係、形式の変換が残す `layout.oas.pre-split`、changeset ごとに保存する証拠(実行結果。ハードリンクで保存)、API のリクエストのログと
-再送のために残す結果を無視するよう設定し(`/runs/`、`/tapeout/`、`/llm/`、`/.undine/`、`*.pre-split`、`/changesets/*/evidence/`、`/changesets/requests.jsonl`、
-`/changesets/requests/`。
-プロジェクトの最上位に限るので、`runs` という名前のライブラリは無視されません。changeset の記録そのものと
+エージェントのログ、インストールした依存関係、形式の変換が残す `layout.oas.pre-split`、changeset の記録、changeset ごとに保存する証拠(実行結果。ハードリンクで保存)、
+API のリクエストのログと再送のために残す結果を無視するよう設定し(`/runs/`、`/tapeout/`、`/llm/`、`/.undine/`、`*.pre-split`、`/changesets/*.json`、
+`/changesets/*/evidence/`、`/changesets/requests.jsonl`、`/changesets/requests/`。
+プロジェクトの最上位に限るので、`runs` という名前のライブラリは無視されません。
 [undine.lock](../guide/libraries.md#undinelock) は管理対象)、git のドライバを登録して、フックを 1 つ入れます:
 
 - レイアウトのファイル(`*.oas`、`*.gds`: `diff=undine-layout`)の**差分ドライバ**。`git diff`、`git log -p`、`git show` が、レイアウトのセルを
@@ -225,8 +225,9 @@ Undine のマージドライバ(`merge.undine.driver`)のないリポジトリ�
 | `refs/undine/changesets/<project>/<id>` | changeset を採用または破棄した後に残すブランチ(ブランチ自体は削除します)。証拠と取り消しのためにコミットが残ります。記録のない changeset(開いている途中でサーバーが止まった)のブランチもここに移します。作業コピーをコミットし、worktree を削除します。Undine が changeset のコミットを削除することはありません |
 | `Apply <id>: <changeset title>` | 採用でユーザーのブランチに作るマージコミット(親は HEAD と先端)。ブランチにコミットがあり、ほかに未コミットの変更がなかったときだけ作ります(そうでなければ記録の `why` がどちらかを示します: `no_commit`、`changes`。コミットに失敗したときは `failed`)。取り消しのコミットは `Revert <id>: <changeset title>` です。git が無視していて追跡していないパス(プロジェクトの `.gitignore` が `history/` を外していればログ)は入れません |
 
-changeset の記録(`<project>/changesets/`)は無視しません。コミットするかどうかはユーザーが決めます。Undine が作るコミットには入らず、
-採用をコミットしない理由になる変更としても数えません。Undine のコミットはリポジトリのフックを実行しないので、pre-commit フックはそれを
+changeset の記録(`<project>/changesets/<id>.json`)は、Undine が作るコミットには入らず、採用をコミットしない理由になる変更としても数えません。
+git-setup の `.gitignore` が記録を無視するので、採用の後も `git status` はきれいなままで、`git add -A` も記録を含めません。git に残したい記録は
+`git add -f` で追加してください。Undine のコミットはリポジトリのフックを実行しないので、pre-commit フックはそれを
 検査しません。作業コピーのレイアウトは、コミットの前に毎回保存します。
 
 <a id="dependency-files"></a>

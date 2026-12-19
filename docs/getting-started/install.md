@@ -166,7 +166,7 @@ cd undine-eda
 
 ### Other PDKs
 
-GF180MCU, IHP SG13G2 and other versions of SKY130 are installed with ciel too. [PDKs](../guide/pdks.md) lists the
+GF180MCU, IHP SG13G2, SG13CMOS5L and other versions of SKY130 are installed with ciel too. [PDKs](../guide/pdks.md) lists the
 tested versions and what works on each, [installs them](../guide/pdks.md#installing-a-pdk), and explains how a project
 is pinned to its PDK and how to move it to another version.
 

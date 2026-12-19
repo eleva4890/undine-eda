@@ -111,8 +111,7 @@ generator = "ihp_stack@1"
 thin = 5
 tops = ["topmetal1", "topmetal2"]
 
-# SG13CMOS5L: the same front end with four thin metals and one thick one. Its DRC deck runs; the PDK has no LVS runset
-# and no cell libraries yet.
+# SG13CMOS5L on e73adb40: four thin metals and one thick metal. Only this revision is exercised for CMOS5L.
 [[profile]]
 name = "ihp-sg13cmos5l"
 label = "IHP SG13CMOS5L"
@@ -122,15 +121,20 @@ max_metal = "topmetal1"
 klayout_dir = "tech"
 drc_klayout = ["ihp-sg13cmos5l.drc"]
 drc_switches = "negated"
+lvs_klayout = ["sg13cmos5l.lvs"]
+pcells = true
+erc_tap = [["diff", "psd", "-nwell"], ["diff", "nwell", "-psd"]]
+pin_label_layers = ["metal1.label", "metal2.label", "metal3.label", "metal4.label", "topmetal1.label"]
+stdcells = [['sg13cmos5l_\w+', "sg13cmos5l_stdcell"]]
 magic_rc = "{name}.magicrc"
 netgen_setup = "{name}_setup.tcl"
 model_lib = "libs.tech/ngspice/models/cornerMOSlv.lib"
 osdi = ["psp103", "psp103_nqs", "r3_cmc", "mosvar", "cap_cmomi", "cap_cmomf"]
 corners = ["mos_tt", "mos_ss", "mos_ff", "mos_sf", "mos_fs"]
-mismatch_section = "{corner}_mismatch"                 # as SG13G2 (not exercised)
+mismatch_section = "{corner}_mismatch"
 limits = [
-    "no KLayout LVS runset in the PDK", "no standard cells or device symbols in the PDK",
-    "simulation set up as for SG13G2 but not exercised",
+    "Magic extraction of cap_cmomf and folded rhigh has not been validated",
+    "Magic may extract MOSCAPs as LV NMOS transistors",
 ]
 
 # SG13G2's without metal5, via4, topmetal2, topvia2 and the MIM
@@ -164,6 +168,29 @@ prboundary = [189, 0]
 "metal4.pin" = [50, 2]
 "topmetal1.pin" = [126, 2]
 
+[profile.pcell_lib]
+paths = ["python", "python/pycell4klayout-api/source/python"]
+module = "sg13cmos5l_pycell_lib"
+library = "SG13_dev"
+technology = "sg13cmos5l"
+
+# V1.a 0.19, V1.c / V1.c1 metal1 enclosure 0.01 / 0.05 (two opposite sides), Mn.c 0.005, Mn.b 0.21; the PCells draw
+# no gate contacts: the gates are joined by a poly bar below the diffusion with a contact on each gate (Cnt.a 0.16,
+# Cnt.d poly enclosure 0.07, Cnt.e 0.14 from Activ) under a metal1 pad (M1.c / c1 0 / 0.05, M1.d area 0.09: 0.3 x 0.3)
+[profile.strap]
+via = 0.19
+enc1 = [0.05, 0.01]
+enc2 = [0.05, 0.01]
+m2_space = 0.21
+gate = "poly"
+poly_w = 0.13
+layers = ["diff", "poly", "metal1", "via1", "metal2"]
+cont = 0.16
+cont_poly = 0.07
+cont_m1 = [0.05, 0.0]
+m1_min = 0.3
+
+# the stack generator ihp_stack@1 (server/undine/pdks/formulas.py) has the rules
 [profile.stack]
 generator = "ihp_stack@1"
 thin = 4
@@ -173,6 +200,7 @@ tops = ["topmetal1"]
 [[pdk]]
 commit = "e73adb4045731ddec21634146d536380057f6a26"
 tested = true
+verified_variants = ["ihp-sg13g2", "ihp-sg13cmos5l"]
 license = "Apache-2.0"
 
 # IHP-Open-PDK 89d42ee6: exercised on ihp-sg13g2 (KLayout DRC of sg13g2_inv_1, clean, and LVS against its CDL,
@@ -180,4 +208,5 @@ license = "Apache-2.0"
 [[pdk]]
 commit = "89d42ee6d2fd9b50b86a1aada6fee6673c3e6008"
 tested = true
+verified_variants = ["ihp-sg13g2"]
 license = "Apache-2.0"

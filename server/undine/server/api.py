@@ -283,7 +283,8 @@ class Server:
 
     def lease_ended(self) -> None:
         """Commits the working copy of each changeset whose writer's lease ended (live.Leases.take_ended): at the end of
-        an assistant turn or an MCP session, after a stop, and when a screen asks who is writing (a lease that lapsed)."""
+        an assistant turn or an MCP session, after a stop, when a screen asks who is writing, and every few seconds
+        while the server runs (watch_leases: a lease that lapsed with no screen open)."""
         for cid in self.leases.take_ended():
             project = self._cs_projects.get(cid)
             if project is None:                 # never written through this server: nothing to commit
@@ -1301,6 +1302,21 @@ class Server:
             ed = self.editors[p]
             ed.resolver = xschem.SymbolResolver(prj.symbol_paths())
             return ed
+
+    def watch_leases(self, interval: float = 5.0) -> None:
+        """Starts committing the work of a lease that lapsed (an MCP session that stopped writing: `undine call` keeps
+        its session between calls) every `interval` seconds, not only when a screen polls /live."""
+        if getattr(self, "_lease_watch", None) is not None:
+            return
+        stop = self._lease_watch = threading.Event()
+
+        def run():
+            while not stop.wait(interval):
+                try:
+                    self.lease_ended()
+                except Exception as e:                  # a broken changeset must not stop the watch
+                    print(f"undine: lease watch: {e}", file=sys.stderr)
+        threading.Thread(target=run, name="undine-lease-watch", daemon=True).start()
 
     def watch_netlists(self, interval: float = 1.0) -> None:
         """Starts reading schematics changed outside Undine back into their netlists as they change (netlist.Watcher)."""

@@ -433,6 +433,29 @@ def test_cancel_job_takes_only_the_callers_jobs_in_the_project(design):
     assert json.loads(T.call(a, "cancel_job", {"job": jid})[0])["note"].startswith("it is not running")
 
 
+def test_cancel_job_takes_a_project_job_whose_session_has_ended(design):
+    """A job an agent started in the project outlives its session (undine session end, or one the server forgot): no
+    agent could stop it, so once the server no longer has that session another may, and its status says who did. A
+    job of a session still there stays its own."""
+    srv, sleep = design
+    sleep.write_text("60")
+    sessions = mcp.Sessions(srv)
+    gone, live = sessions.new("cli"), sessions.new("cli")
+    a, b = sessions.ctx(srv, gone, "p", "a"), sessions.ctx(srv, live, "p")
+    jid = json.loads(T.call(a, "run_simulation", {"lib": "l", "cell": "top", "wait_s": 0})[0])["job"]
+    job = srv.jobs.get(srv.project("p").path, jid)
+    assert job.status()["owner"] == f"mcp:{gone}:a"
+    text, err = T.call(b, "cancel_job", {"job": jid})
+    assert err and "not one of yours" in text                                  # its session is still there
+    sessions.drop(gone)                                                         # undine session end
+    text, err = T.call(b, "cancel_job", {"job": jid})
+    out = json.loads(text)
+    assert not err and out["state"] == "cancelled" and f"mcp:{gone}:a" in out["note"]
+    st = job.status()
+    assert st["state"] == "cancelled"
+    assert st["error"] == f"stopped by agent:cli (mcp:{live}): the session that started it (mcp:{gone}:a) has ended"
+
+
 def test_the_mcp_endpoint_answers_while_a_long_tool_call_runs(monkeypatch):
     """Tool calls run in worker threads: a wait of several seconds (run_simulation, check_specs, wait_for) no longer holds
     up the event loop, so other clients (and this one) get their answers meanwhile. Per-session state (the changeset a

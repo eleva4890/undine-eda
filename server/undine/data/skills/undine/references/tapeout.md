@@ -34,8 +34,9 @@ origin at its lower left corner.
    With `schematic` (default) the ties, the diode and the output ports also go into the schematic (a second
    operation: if it fails the answer says so and the layout part stays drawn).
 10. Check: `tt_connectivity(lib, cell)` (metal only: supplies on their stripes, no signal on a stripe, no two pins
-    shorted, each schematic net one metal net; `tied: ["uo_out[0]", "xsar.VREFN"]` for labels tied to a supply or to
-    each other by design), then `run_checks`, then `tapeout_check(lib, cell, target: tt-sky130-analog, params)`
+    shorted, each schematic net one metal net, each schematic port labelled on met4 on the top.
+    Use `tied: ["uo_out[0]", "xsar.VREFN"]` for labels tied to a supply or to each other by design).
+    Then run `run_checks`, `tapeout_check(lib, cell, target: tt-sky130-analog, params)`
     (the TT layout checks, including `tt_metal`) and `tapeout_suite(lib, cell, target: tt-sky130-analog)` (KLayout
     and Magic DRC, Magic antenna, KLayout and Netgen LVS; it waits like `run_checks`, `reuse` keeps the jobs that ran
     on the same design). Both run in your working copy. `tt_metal` has no `tied`: a label on a stripe's net or two

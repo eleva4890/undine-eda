@@ -12,7 +12,7 @@ git で管理しているプロジェクトには履歴があります。コミ�
 
 git のリポジトリに入っていないプロジェクトでは、ボタンに **git なし** と表示され、パネルに **git をセットアップ** ボタンが出ます。
 これは [`undine git-setup`](../reference/cli.md) と同じ処理です。プロジェクトのディレクトリがどのリポジトリにも入っていなければ `git init` を実行し、
-`.gitattributes` と `.gitignore` を書き込み(ジョブの結果、テープアウトのバンドル、設計エージェントのログ、インストールした依存関係は
+`.gitattributes` と `.gitignore` を書き込み(ジョブの結果、テープアウトのバンドル、設計エージェントのログ、インストールした依存関係、changeset の記録は
 管理対象から外します。これらは、git が無視していなくてもパネルには表示しません)、
 このクローンの git 設定に差分とマージのドライバを登録し、pre-commit フックを入れます。`git init` を実行したときは、続けてプロジェクトのファイルを
 そのまま最初のコミットにします(`Project <project>: its files when Undine set up its repository`。Undine 自身の出力と changeset の記録は含みません)。

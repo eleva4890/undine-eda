@@ -195,8 +195,10 @@ def test_import_layout_adds_cells_and_never_overwrites_one_silently():
     _gds(f, {"cdac": [(0, 0, 100, 100), ("leaf", 0, 0), ("leaf", 1000, 0)], "leaf": [(0, 0, 600, 600)], "extra": [(0, 0, 5, 5)]})
     res, err = T.call(ctx, "import_layout", {"lib": "l", "path": str(f), "reason": "x"})
     assert err and "leaf" in res and "replace" in res and "create_library" in res
+    assert """replace:='["leaf"]'""" in res                                        # and how to say it from the shell
     assert db.layout.cell("extra") is None and db.cell("leaf").bbox() == kdb.Box(0, 0, 500, 500)
-    out = _call(ctx, "import_layout", lib="l", path=str(f), replace=["leaf"], reason="the generator's new unit")
+    # replace='["leaf"]' from the shell (= where := was meant) is the list, not a cell named ["leaf"]
+    out = _call(ctx, "import_layout", lib="l", path=str(f), replace='["leaf"]', reason="the generator's new unit")
     assert out["added"] == ["extra"] and out["replaced"] == ["leaf"] and out["unchanged"] == ["cdac"]
     assert db.cell("leaf").bbox() == kdb.Box(0, 0, 600, 600)
     rec = [o for o in _ops(cs, ctx) if o[2] == "leaf"]
@@ -288,6 +290,122 @@ def test_restore_takes_a_library_out_again():
     real = srv.project("p")
     assert list(real.library_specs()) == ["l"] and not (real.path / "libs" / "gen").exists()
     assert not (real.path / "history" / "gen.jsonl").exists() and "a" in real.library("l").layout_cells()[0]
+    shutil.rmtree(root)
+
+
+def _zlib(srv, ctx):
+    """Library zlib with a cell u (schematic, symbol and a layout of one box)."""
+    _call(ctx, "create_library", name="zlib")
+    _layers(srv, ctx, "zlib")
+    _call(ctx, "create_cell", lib="zlib", cell="u", views=["schematic", "layout"])
+    _call(ctx, "create_cell", lib="zlib", cell="u", views=["symbol"])
+    _call(ctx, "add_box", lib="zlib", cell="u", layer="68/20", box=[0, 0, 1, 1])
+    srv.db(ctx.work, "zlib").save()
+
+
+class _Held:
+    """A stand-in for a layout the server holds of a library outside project.json (a PDK's)."""
+    dirty = False
+
+    def __init__(self):
+        import threading
+        self.lock = threading.RLock()
+
+    def check_disk(self, force=False):
+        pass
+
+
+def test_delete_library_takes_an_applied_library_out_and_a_restore_brings_it_back():
+    root, srv, cs = tc.setup()
+    ctx = _agent(srv)
+    _zlib(srv, ctx)
+    cs.apply("p", ctx.changeset, "user")
+    assert srv.db("p", "zlib").layout.cell("u") is not None                      # held by the server
+    ctx = _agent(srv)
+    work = ctx.work
+    # refused: not a library, read-only, placed by another library's schematic
+    for bad, msg in (({"name": "nope"}, "no library nope"), ({"name": ""}, "name is required")):
+        res, err = T.call(ctx, "delete_library", {"reason": "x", **bad})
+        assert err and msg in res, (bad, res)
+    _call(ctx, "add_instance", lib="l", cell="top", symbol="zlib/u/u.sym", x=200, y=0)
+    res, err = T.call(ctx, "delete_library", {"name": "zlib", "reason": "x"})
+    assert err and "placed in l/top" in res, res
+    # a library of the project outside its folder: its schematics count too, and it is not deleted here
+    ext = root / "ext"
+    shutil.copytree(srv.project(work).library("l").path / "top", ext / "top")
+    with srv.project(work).editing() as prj:
+        prj.meta["libraries"]["ext"] = {"path": str(ext)}
+        prj.save()
+    cs.restore("p", ctx.changeset, 0, "user")
+    res, err = T.call(ctx, "delete_library", {"name": "zlib", "reason": "x"})
+    assert err and "placed in ext/top" in res, res
+    res, err = T.call(ctx, "delete_library", {"name": "ext", "reason": "x"})
+    assert err and "outside the project folder" in res, res
+    with srv.project(work).editing() as prj:
+        del prj.meta["libraries"]["ext"]
+        prj.save()
+    dry = _call(ctx, "delete_library", name="zlib", dry_run=True)
+    assert dry["dry_run"] and dry["cells"] == ["u"] and "zlib" in srv.project(work).library_specs()
+    folder = srv.project(work).library("zlib").path
+    files = lambda: {f.name: f.read_bytes() for f in folder.rglob("*") if f.is_file() and f.suffix != ".oas"}  # noqa: E731
+    texts = files()
+    mark = _call(ctx, "get_changeset")["restore_point_now"]
+    _call(ctx, "add_box", lib="zlib", cell="u", layer="68/20", box=[2, 2, 3, 3])     # unsaved: saved as it goes
+    out = _call(ctx, "delete_library", name="zlib", reason="a scratch library")
+    assert out["cells"] == ["u"] and not folder.exists()
+    prj = srv.project(work)
+    assert list(prj.library_specs()) == ["l"] and (prj.path / "history" / "zlib.jsonl").is_file()
+    assert (work, "zlib") not in srv.dbs
+    assert _ops(cs, ctx)[-1] == ("zlib", "delete_library", None, [("l", "del", None)])
+    assert cs.timeline("p", ctx.changeset)["ops"][-1]["effects"] == ["removed library zlib"]
+    assert cs.get("p", ctx.changeset)["status"] == "open"                         # the review reads it
+    res, err = T.call(ctx, "create_library", {"name": "zlib", "reason": "x"})
+    assert err and "deleted in this changeset" in res, res
+    done = _call(ctx, "get_changeset")["restore_point_now"]
+    # back with a restore, as it was; forward again, gone again; and back again
+    for _ in range(2):
+        cs.restore("p", ctx.changeset, mark, "user")
+        prj = srv.project(work)
+        assert list(prj.library_specs()) == ["l", "zlib"]
+        assert files() == texts
+        assert srv.db(work, "zlib").layout.cell("u").bbox() == kdb.Box(0, 0, 1000, 1000)     # the box after it: gone
+        cs.restore("p", ctx.changeset, done, "user")
+        assert list(srv.project(work).library_specs()) == ["l"] and not folder.exists()
+        assert (work, "zlib") not in srv.dbs
+    # applied: out of the project, its layout dropped by the server, its log kept; a revert brings it back
+    held = _Held()                                     # a PDK's layout the server holds (not in project.json): it stays
+    srv.dbs[("p", "sky130_fd_sc_hd")] = held
+    cs.apply("p", ctx.changeset, "user")
+    real = srv.project("p")
+    assert list(real.library_specs()) == ["l"] and not (real.path / "libs" / "zlib").exists()
+    assert ("p", "zlib") not in srv.dbs and srv.dbs.get(("p", "sky130_fd_sc_hd")) is held
+    assert "delete_library" in [r["op"] for r in srv.oplog("p", "zlib").read(limit=100)]
+    cs.revert("p", ctx.changeset, "user")
+    real = srv.project("p")
+    assert "zlib" in real.library_specs() and (real.path / "libs" / "zlib" / "u" / "u.sch").is_file()
+    assert srv.db("p", "zlib").layout.cell("u") is not None
+    shutil.rmtree(root)
+
+
+def test_a_library_made_and_deleted_in_one_changeset_leaves_nothing():
+    root, srv, cs = tc.setup()
+    ctx = _agent(srv)
+    _call(ctx, "create_cell", lib="l", cell="a", views=["layout"])
+    point = _call(ctx, "get_changeset")["restore_point_now"]
+    _zlib(srv, ctx)
+    _call(ctx, "delete_library", name="zlib")
+    assert "zlib" in [lc["lib"] for lc in cs.get("p", ctx.changeset)["changes"]]   # its records are still read
+    mark = _call(ctx, "get_changeset")["restore_point_now"]
+    cs.restore("p", ctx.changeset, point, "user")                                # before it was made: its log goes
+    prj = srv.project(ctx.work)
+    assert list(prj.library_specs()) == ["l"] and not (prj.path / "history" / "zlib.jsonl").exists()
+    _zlib(srv, ctx)                                                              # the name is free again
+    _call(ctx, "delete_library", name="zlib")
+    assert _call(ctx, "get_changeset")["restore_point_now"] > mark
+    cs.apply("p", ctx.changeset, "user")
+    real = srv.project("p")
+    assert list(real.library_specs()) == ["l"] and not (real.path / "libs" / "zlib").exists()
+    assert "a" in real.library("l").layout_cells()[0]
     shutil.rmtree(root)
 
 

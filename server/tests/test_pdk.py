@@ -61,6 +61,21 @@ def test_ciel_puts_both_ihp_processes_under_one_family():
     assert g2.profile is pdkprofile.IHP and verify.decks(g2)["lvs"] == ["sg13g2.lvs"]
     assert c5.profile is pdkprofile.IHP_CMOS5L and verify.decks(c5)["drc"] == ["ihp-sg13cmos5l.drc"] and not verify.decks(c5)["lvs"]
     assert c5.public()["profile"]["verified"] is False and c5.public()["profile"]["limits"]   # the UI is told what is missing
+    from dataclasses import replace
+    from undine.pdks import profiledata
+    current = replace(c5, version=profiledata.tested_commits("ihp-sg13")[0])
+    assert current.public()["profile"]["verified"] and current.public()["profile"]["pcells"]
+    from undine.store.project import pick_pdk
+    unknown = replace(c5, version="1" * 40)
+    installs = {p.id: p for p in (unknown, c5)}
+    assert pick_pdk(installs, c5.name) is unknown  # the G2-only revision has no special priority
+    installs[current.id] = current
+    assert pick_pdk(installs, c5.name) is current
+    assert pick_pdk(installs, c5.name, pinned=c5.commit) is c5
+    assert "e73adb40" in c5.public()["profile"]["limits"][0]
+    assert not any("e73adb40" in item for item in current.public()["profile"]["limits"])
+    assert any("MOSCAP" in item for item in current.public()["profile"]["limits"])
+    assert not replace(c5, version="").public()["profile"]["verified"]
     assert pdkprofile.for_pdk("sky130B", "sky130").magic_file("sky130B") == "sky130B.magicrc"
     shutil.rmtree(root)
 

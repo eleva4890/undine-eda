@@ -99,7 +99,7 @@ reviews and applies it. Layout tools (coordinates in µm, snapped to 5 nm): `get
 `query_shapes`, `sync_layout` (create the layout view; swap in the PCell that matches changed schematic parameters, in
 place; place missing devices, a PDK standard cell such as `sky130_fd_sc_hd__inv_1` from the PDK's GDS), `place_pcell`,
 `place_array`, `add_box`, `add_path`, `add_label`, `move_instance`, `swap_instances`, `delete_instances`, `delete_shapes`,
-`delete_unused_cells`, `delete_cell`, `restore_changeset`, and for assembling a block, `create_library`, `place_cell` and `import_layout` (below), and for a Tiny Tapeout tile `tt_frame`, `tt_connect_pin`, `tt_power`, `tt_tie_row`, `tt_antenna_diode`, `tt_floorplan` and `tt_connectivity` ([Assembling a tile](tapeout.md#assembling-a-tile)), and for a shuttle target `tapeout_check` (its layout checks), `tapeout_suite` (the sign-off suite, waiting like `run_checks`) and `tapeout_export` (the bundle), on the working copy when a changeset is open ([Tapeout](tapeout.md#from-an-agent)). Drawing on the PDK's stack (sky130, GF180MCU and IHP SG13G2; taps and rings on sky130): `route` (a wire on one layer between two ends,
+`delete_unused_cells`, `delete_cell`, `restore_changeset`, and for assembling a block, `create_library`, `delete_library`, `place_cell` and `import_layout` (below), and for a Tiny Tapeout tile `tt_frame`, `tt_connect_pin`, `tt_power`, `tt_tie_row`, `tt_antenna_diode`, `tt_floorplan` and `tt_connectivity` ([Assembling a tile](tapeout.md#assembling-a-tile)), and for a shuttle target `tapeout_check` (its layout checks), `tapeout_suite` (the sign-off suite, waiting like `run_checks`) and `tapeout_export` (the bundle), on the working copy when a changeset is open ([Tapeout](tapeout.md#from-an-agent)). Drawing on the PDK's stack (sky130, GF180MCU and IHP SG13G2; taps and rings on sky130): `route` (a wire on one layer between two ends,
 points, device terminals such as `"XMS:S"` (or one piece's, `"child@x,y:S"`) or nets by name, with via stacks where
 an end is on another layer; the first way, straight, L, Z or round what is in the way, that touches no other net and
 keeps the spacings, never poly over a diffusion; every point and bend on the 5 nm grid; a via's pads laid along the
@@ -170,6 +170,14 @@ cannot be reached that way gets a label.
 - `create_library(name)` adds a library to the project (named as in **New library**: letters, digits, `_ . + -`; not
   the name of a library the project has, a PDK's or a dependency's included). It is recorded in the new library's log
   and listed in the review, and applying the changeset adds it to `project.json`.
+- `delete_library(name)` deletes a library of the project's own, such as a scratch library made with
+  `create_library` in a changeset applied earlier: its folder with every cell, and its `project.json` entry. It is
+  refused while a schematic of another library places one of its symbols, and for a dependency, a PDK library or a
+  library outside the project folder
+  (`propose_dependency` with `action: remove` takes a dependency out). The folder is kept beside the working copy
+  until the changeset closes, so a restore brings the library back as it was. Applying the changeset removes it
+  from the project; its log stays in `history/`. A library deleted in the changeset cannot be made again there under
+  the same name: restore to a point before the deletion instead.
 - `place_cell(lib, cell, child, x, y)` places a layout cell, its origin at x, y: a cell of `lib`, a cell of another
   library (`child_lib`; copied into `lib` with the cells under it, as placing another library's cell in the layout
   editor does), or a standard cell of the PDK by its name (`sky130_fd_sc_hd__nand2_1`; the library comes from the
@@ -197,7 +205,8 @@ cannot be reached that way gets a label.
 Restoring the changeset to a checkpoint before a copy or an import takes the cells it brought in out again, as long as
 nothing else changed them (the record keeps the content they came with, which reading them back from the library's
 cell files does not change). Restoring to a checkpoint before `create_library` takes the library out too, with its
-log, once its cells are gone; a file in it that no recorded operation made stops the restore.
+log, once its cells are gone; a file in it that no recorded operation made stops the restore. Restoring to a
+checkpoint before `delete_library` brings the library back with its files.
 
 **Schematic-driven devices the agent steers.** `sync_layout` creates the layout view of a cell that has only a
 schematic. It places the units a MIM capacitor's `MF` asks for as one array at the rule pitch, and gives each MOSFET
@@ -247,7 +256,9 @@ The other tools:
   every view it has), such as a pilot cell that is no longer needed. It is refused while anything places it (the
   layout cell in another layout, the symbol in a schematic or testbench, the schematic while its placed symbol
   stays). It is recorded with the content, so a restore brings it back, and applying the changeset removes it from
-  the project. The cells its layout placed stay.
+  the project. The cells its layout placed stay. The cell's design intent stays too, unless `intent: true`: then it
+  goes in the same operation (so a restore brings it back too), only with the last of the cell's views, and nothing
+  of the cell is left.
 - `get_changeset` lists every cell the changeset created that is still there in `new_cells` (`lib/cell` with its
   views), the generated PCell variants and the `_par` / `_tie` cells round them too: every other cell is the
   baseline's.
@@ -336,7 +347,9 @@ default the cores but two; [settings](../reference/cli.md#configuration-environm
 gives its `job` and `state` (`queued` with its `queue_position`, or `running` with `elapsed_s`) and how to go on.
 `wait_for(events=["job:<id>"], timeout_s=1800)` waits for it, `run_simulation(lib, cell, job="<id>")` returns its
 results (with any `signals`, `output`, `spectrum`), and `cancel_job(job)` stops a run of the agent's own (in its
-changeset, or started by its session). A run stops at its time limit (1 h by default): `time_limit_s` on
+changeset, or started by its session). It also stops a run started in the project by a session that has ended
+(`undine session end`, or one the server forgot), which no agent could stop otherwise; the run's status says who
+stopped it. A run stops at its time limit (1 h by default): `time_limit_s` on
 `run_simulation`, `check_specs` and `sweep` allows a longer one (up to 12 h by default). On timeout or cancel ngspice
 is terminated, then killed.
 
@@ -610,7 +623,8 @@ undine session end
 - **Arguments.** `key=value` is a string, `key:=json` any JSON value, and `key=@path` the text of a file.
   `key:=@path` is the JSON value in a file, and `--json @path` (or `--json -` for stdin) all the arguments as one
   object, for long lists such as `batch` ops. A yes / no argument also takes `key=true` / `key=false` (`move=false`
-  is false).
+  is false). Where a tool takes a list, `key=a` is the list of one, and a JSON list is that list with `=` too
+  (`replace='["a","b"]'`).
 - **Output.** The result prints as JSON. The exit code is 1 when a tool refuses (its message on stderr) and 2 when
   Undine cannot be reached.
 - **Request ids.** Each call first prints its request id on stderr (`undine: request id ...`). When a call is cut off

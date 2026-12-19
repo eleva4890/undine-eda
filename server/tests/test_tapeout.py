@@ -325,6 +325,10 @@ def test_tt_info_refuses_bad_pins_clock_and_language():
 
 def test_analog_pins_must_be_a_number_and_blank_means_wired():
     assert run(tile(), analog_pins="")["tt_analog"] == "pass"                      # one ua pin is wired
+    for n in ("0", ""):              # no ua pin: TT's precheck takes analog_pins 0 as a digital project
+        c = next(c for c in tapeout.run_checks(tile(ua0=False), "mycell", PDK, "tt-sky130-analog",
+                                               {**P, "analog_pins": n, "ua": ""}) if c["id"] == "tt_analog")
+        assert c["status"] == "fail" and c["detail"].startswith("analog_pins is 0: the analog template needs"), c
     try:
         run(tile(), analog_pins="test input, tete output")
         raise AssertionError("text accepted as a pin count")

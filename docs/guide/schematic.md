@@ -96,6 +96,13 @@ every edit of the drawing keeps up to date and which the netlisters, LVS and the
 
 Moving symbols and wires changes the schematic file only; the netlist changes only when the circuit does.
 
+A schematic changed outside Undine (in Xschem, by a script, by a git checkout) is read into its netlist within about
+a second while the server runs, and at its next start otherwise. The change goes into the real design at once, not
+into a [changeset](changesets.md): it is logged as `import_drawing` by `external`, and cannot be undone in Undine
+(only git takes it back). While a symbol it uses is missing (dependencies not installed yet: `undine lib sync`), a
+reading that would drop instances keeps the netlist as it was. To have an outside change reviewed, write it into a
+changeset's working copy instead ([Changesets](changesets.md#a-changeset-is-a-git-branch)).
+
 ## Symbol editing
 
 Open the cell's **symbol** view to edit its drawing and pins. From a schematic, **Create symbol from schematic**

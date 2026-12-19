@@ -166,6 +166,10 @@ RUN git clone -q "${SKY130_SOC_REPO}" "$UNDINE_ROOT/sky130_soc" \
  && git -C "$UNDINE_ROOT/sky130_soc" gc -q --prune=now
 # the tutorials' `pixi run ...`: this image has no pixi, and its environment is always active (docker/pixi-shim.sh)
 COPY --chmod=755 docker/pixi-shim.sh /usr/local/bin/pixi
+# the commit of Undine the image is built from (the workflow passes it: the build context has no .git), so that runs,
+# locks and `undine doctor` say `0.1.0 (0838ce0)`, not the version alone. Last, so that a new commit rebuilds nothing
+ARG UNDINE_COMMIT=
+ENV UNDINE_COMMIT=${UNDINE_COMMIT}
 
 EXPOSE 8700
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \

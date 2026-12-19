@@ -998,6 +998,9 @@ def main() -> None:
                   "(schematic-driven layout: Regenerate all devices)")
     elif args.cmd == "new":
         prj = store.create(args.project, args.pdk)
+        from undine.pdks import profiledata
+        if prj.pdk and (warning := profiledata.revision_warning(prj.pdk.name, prj.pdk.commit)):
+            print(f"undine: {warning}", file=sys.stderr)
         print(f"created {prj.path} (pdk {prj.meta.get('pdk')})")
         _say_created(prj.path)
     elif args.cmd == "import":
@@ -1075,6 +1078,7 @@ def main() -> None:
             for which in Changesets(srv).finish_interrupted():
                 print(f"undine: the interrupted merge of the changeset {which} was finished or taken back")
             srv.watch_netlists()       # a schematic changed outside Undine (Xschem, git) reaches its netlist right away
+            srv.watch_leases()         # a lapsed MCP lease is committed with no screen open too
             print(f"undine: {len(pdks)} PDKs, projects in {store.root}")
             if srv.jobs.resumed["adopted"] or srv.jobs.resumed["queued"]:
                 print(f"undine: simulations taken up from the last server: {len(srv.jobs.resumed['adopted'])} running "

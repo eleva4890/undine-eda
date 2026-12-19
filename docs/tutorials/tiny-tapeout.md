@@ -135,7 +135,7 @@ The panel also checks them against the layout, so fill them in before you look a
 | **Author** | `author` | your name |
 | **Description** | `description`, and *How it works* in `docs/info.md` | `A CMOS inverter from ua[0] to ua[1]` |
 
-Some labels in the panel go on with a short hint, for example **Analog pins used: a number 0-6 (blank = as many as
+Some labels in the panel go on with a short hint, for example **Analog pins used: a number 1-6 (blank = as many as
 are wired)**. The hints say how to fill a field in. In addition:
 
 - **Top module** must match `tt_um_` followed by letters, digits or underscores, and must be unique on the shuttle.
