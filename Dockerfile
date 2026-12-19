@@ -131,12 +131,12 @@ RUN git config --global user.name "Undine" && git config --global user.email "un
 # an RV32I CPU and a small SoC, APB peripherals, FIFOs, a RAM, ...; RTL with testbenches, 33 of them hardened into
 # DRC-clean layouts); Apache-2.0 (LICENSE). A git clone on its branch master, so `git pull` there brings later releases. Run results (runs/) are not in its repository: check_specs and the checks run them again.
 # `undine git-setup` registers Undine's merge driver, layout diff and pre-commit hook in the clone's own .git/config
-# (a clone has none of it): without it, opening a changeset there is refused (not_set_up). The repository already
-# carries the .gitattributes / .gitignore lines git-setup adds, so the working tree stays clean (checked).
+# (a clone has none of it): without it, opening a changeset there is refused (not_set_up). The changeset record rule
+# missing from the pinned clones goes into .git/info/exclude so both working trees stay clean (checked).
 RUN git clone -q "${SKY130_IP_REPO}" "$UNDINE_ROOT/sky130_ip" \
  && git -C "$UNDINE_ROOT/sky130_ip" checkout -q -B master "${SKY130_IP_COMMIT}" \
  && test "$(git -C "$UNDINE_ROOT/sky130_ip" rev-parse HEAD)" = "${SKY130_IP_COMMIT}" \
- && undine git-setup sky130_ip \
+ && bash /opt/undine/docker/setup-clone.sh sky130_ip \
  && test -n "$(git -C "$UNDINE_ROOT/sky130_ip" config --local --get merge.undine.driver)" \
  && test -z "$(git -C "$UNDINE_ROOT/sky130_ip" status --porcelain)" \
  && git -C "$UNDINE_ROOT/sky130_ip" gc -q --prune=now
@@ -154,7 +154,7 @@ RUN git clone -q "${SKY130_IP_REPO}" "$UNDINE_ROOT/sky130_ip" \
 RUN git clone -q "${SKY130_SOC_REPO}" "$UNDINE_ROOT/sky130_soc" \
  && git -C "$UNDINE_ROOT/sky130_soc" checkout -q -B master "${SKY130_SOC_COMMIT}" \
  && test "$(git -C "$UNDINE_ROOT/sky130_soc" rev-parse HEAD)" = "${SKY130_SOC_COMMIT}" \
- && undine git-setup sky130_soc \
+ && bash /opt/undine/docker/setup-clone.sh sky130_soc \
  && test -n "$(git -C "$UNDINE_ROOT/sky130_soc" config --local --get merge.undine.driver)" \
  && undine lib sync sky130_soc \
  && undine lib status sky130_soc | tee /tmp/lib-status \
