@@ -34,8 +34,9 @@ origin at its lower left corner.
    With `schematic` (default) the ties, the diode and the output ports also go into the schematic (a second
    operation: if it fails the answer says so and the layout part stays drawn).
 10. Check: `tt_connectivity(lib, cell)` (metal only: supplies on their stripes, no signal on a stripe, no two pins
-    shorted, each schematic net one metal net; `tied: ["uo_out[0]", "xsar.VREFN"]` for labels tied to a supply or to
-    each other by design), then `run_checks` and the sign-off suite with the target
+    shorted, each schematic net one metal net, each schematic port labelled on met4 on the top;
+    `tied: ["uo_out[0]", "xsar.VREFN"]` for labels tied to a supply or to each other by design), then `run_checks`
+    and the sign-off suite with the target
     `tt-sky130-analog` (TT checks including `tt_metal`, KLayout and Magic DRC, Magic antenna, KLayout and Netgen
     LVS). `tt_metal` has no `tied`: a label on a stripe's net or two top labels on one net only warn there; a supply
     off its stripe, a VGND-VDPWR short or a top label on no metal fail.

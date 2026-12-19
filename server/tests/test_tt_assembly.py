@@ -54,10 +54,12 @@ def _pt(x, y):
 # ------------------------------------------------------------------------------------------ the frame
 
 
-def test_the_frame_alone_passes_every_tt_check_and_its_stripes_are_read_back():
+def test_the_frame_alone_passes_every_tt_check_but_tt_analog_and_its_stripes_are_read_back():
     ly, top, r, tpl, stripes = _framed()
-    s = {c["id"]: c["status"] for c in tapeout.run_checks(ly, "tt_um_t", PDK, "tt-sky130-analog", P)}
-    assert all(v == "pass" for k, v in s.items() if k.startswith("tt_") and k != "tt_verilog"), s
+    checks = {c["id"]: c for c in tapeout.run_checks(ly, "tt_um_t", PDK, "tt-sky130-analog", P)}
+    s = {k: c["status"] for k, c in checks.items()}
+    assert all(v == "pass" for k, v in s.items() if k.startswith("tt_") and k not in ("tt_verilog", "tt_analog")), s
+    assert s["tt_analog"] == "fail" and "needs at least one used ua pin" in checks["tt_analog"]["detail"]   # no ua wired
     assert s["tt_metal"] == "pass"
     assert tt.stripes_of(ly, top) == stripes
     assert [round(b.left / UM, 3) for b in stripes["VGND"]] == [154.0] and stripes["VDPWR"][0].left == 157 * UM
@@ -83,6 +85,29 @@ def test_a_tie_row_lines_each_tie_up_under_its_pin_on_the_pitch():
     assert span[1] - span[0] == ((tpl.x("uo_out[1]") - tpl.x("uio_oe[7]")) // int(tt.TOP_PITCH * UM) + 1) * 2760
     with pytest.raises(tt.AssemblyError, match="not a top-edge pin"):
         tt.tie_row(r, tpl, ["ua[0]"], 214 * UM, widths, lo)
+
+
+def test_a_tie_row_copies_only_the_standard_cells_it_places():
+    """Every output tied: conb_1, tap and fill_2 only, no fill_1 (it fills a slot without a tie)."""
+    import test_layout_drawing as D
+    if D.SKY is None:
+        pytest.skip("sky130A is not installed")
+    root, srv, ctx = D._server()
+    try:
+        on = lambda cell: (lambda tool, **a: D._call(ctx, tool, lib="l", cell=cell, **a))      # noqa: E731
+        cells = lambda: {c.name for c in srv.db(ctx.work, "l").layout.each_cell()}            # noqa: E731
+        t = on("tt_um_a")
+        t("tt_frame")
+        assert t("tt_tie_row", schematic=False)["tied"]
+        assert {tt.TIE, tt.TAP, tt.FILL2} <= cells() and tt.FILL1 not in cells()
+        tpl = tt.Template("1x2", 0.001)
+        outs = sorted((p for p in tpl.pins if p.split("[")[0] in tt.TIED_GROUPS), key=tpl.x)
+        t = on("tt_um_b")
+        t("tt_frame")
+        t("tt_tie_row", pins=[outs[0], outs[2]], schematic=False)                  # a slot between them
+        assert tt.FILL1 in cells()
+    finally:
+        shutil.rmtree(root)
 
 
 # ------------------------------------------------------------------------------------------ the floorplan check
@@ -274,6 +299,41 @@ def test_connectivity_opens_and_shorts_against_the_expected_nets():
     assert "top labels ['n1', 'n2'] are one metal net (short)" in tt.connectivity(ly, top, PROF, exp)["errors"]
     out = tt.connectivity(ly, top, PROF, {"n3": [("met2", _pt(80, 80), "x5.a")]})
     assert "x5.a at 80.000,80.000 is on no metal (it should be on n3)" in out["errors"]
+
+
+def test_connectivity_wants_a_met4_label_on_the_top_for_each_schematic_port():
+    """A port wired with route, or whose label was deleted, is not a pin LVS finds; nor is a text on met4.pin (LVS
+    reads met4.label only)."""
+    ly, top, r, tpl, stripes = _framed()
+    want = ["port UI_IN[1] of the schematic has no met4 label on the top cell (LVS will not find the pin): label its "
+            "template pin, or connect it with tt_connect_pin"]
+    out = tt.connectivity(ly, top, PROF, ports=("UI_IN[1]", "VGND", "VDPWR"))
+    assert out["errors"] == want, out
+    _put(ly, top, texts=[("met4.pin", "ui_in[1]", tpl.pin("ui_in[1]").center())])
+    out = tt.connectivity(ly, top, PROF, ports=("UI_IN[1]", "VGND", "VDPWR"))
+    assert out["errors"] == want, out
+    _put(ly, top, texts=[("met4.label", "ui_in[1]", tpl.pin("ui_in[1]").center())])
+    assert tt.connectivity(ly, top, PROF, ports=("UI_IN[1]", "VGND", "VDPWR"))["ok"]
+
+
+def test_tt_connectivity_takes_the_ports_from_the_schematic():
+    import test_layout_drawing as D
+    root, srv, ctx = D._server(PDK)
+    try:
+        t = lambda tool, **a: D._call(ctx, tool, lib="l", cell="tt_um_p", **a)               # noqa: E731
+        t("create_cell", views=["schematic"])
+        for i, (pin, kind) in enumerate((("ui_in[1]", "ipin"), ("VDPWR", "iopin"), ("VGND", "iopin"),
+                                         ("ui_in[1]", "ipin"))):                           # a port drawn twice: one error
+            t("add_instance", symbol=f"devices/{kind}.sym", x=-400, y=100 * i, params={"lab": pin})
+        t("tt_frame")
+        out = t("tt_connectivity")
+        assert out["schematic"] and out["errors"] == ["port ui_in[1] of the schematic has no met4 label on the top cell "
+                                                      "(LVS will not find the pin): label its template pin, or connect "
+                                                      "it with tt_connect_pin"], out
+        t("tt_connect_pin", pin="ui_in[1]", to=[60, 150], to_layer="met3")          # labels the pin
+        assert t("tt_connectivity")["ok"]
+    finally:
+        shutil.rmtree(root)
 
 
 def test_connectivity_takes_a_via3_on_a_mim_plate_as_the_plates_not_the_met3_under_it():
