@@ -86,6 +86,12 @@ Ctrl+S で自動保存の案内を表示します。横のパネルには **Prop
 
 シンボルや配線を動かして変わるのは回路図のファイルだけで、netlist が変わるのは回路が変わったときだけです。
 
+Undine の外(Xschem、スクリプト、git のチェックアウト)で変えた回路図は、サーバーが動いていれば約 1 秒以内に、止まっていれば次の起動時に
+netlist に読み込まれます。この変更は [changeset](changesets.md) ではなく、すぐに実際の設計に入ります。`external` による `import_drawing` として
+ログに記録され、Undine では元に戻せません(戻せるのは git だけです)。使っているシンボルが見つからないあいだ(依存関係をまだインストールしていない:
+`undine lib sync`)は、読むとインスタンスが抜ける場合、netlist をそのまま残します。外での変更をレビューしたいときは、changeset の作業コピーに
+書き込んでください([変更セット (changeset)](changesets.md#a-changeset-is-a-git-branch))。
+
 <a id="symbol-editing"></a>
 ## シンボル編集
 

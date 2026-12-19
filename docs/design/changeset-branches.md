@@ -217,7 +217,8 @@ What the implementation decided where the text above leaves room:
   `.../<id>/tip.json` while the changeset is open (the record has other writers that rewrite it from older copies: a
   check's rows, a batch putting back its snapshot); the record gets `tip`, `ref` and `commits` when it is closed.
 - **When the working copy is committed.** At the end of an assistant turn, when an MCP session ends (DELETE /mcp), after
-  a stop, and on the screens' `/live` poll (how a lapsed MCP lease is seen), besides before checks, apply and discard.
+  a stop, and when a lapsed MCP lease is seen (the screens' `/live` poll, and the server's own check every 5 s), besides
+  before checks, apply and discard.
   Not while someone other than the current writer holds the lease, so a check started from the UI never commits in the
   middle of an agent's operation: the end of that lease does.
 - **The logs.** Neither a merge by lines nor logmerge: each library the merge touches gets the project's log as it is,

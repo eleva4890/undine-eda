@@ -7,8 +7,8 @@ two revisions.
     .gitattributes   *.sch *.sym *.oas *.netlist.yaml *.intent.yaml history/*.jsonl project.json undine.lock
                      merge=undine
     .gitignore       GITIGNORE: Undine's own output (job results, tapeout bundles, the assistant's log, the installed
-                     dependencies, a legacy layout.oas a split left, changeset evidence and the request log), which
-                     history.py never lists either
+                     dependencies, a legacy layout.oas a split left, changeset records and evidence, the request log),
+                     which history.py never lists either
     .git/config      merge.undine.driver = <python> -P -m undine merge-driver %O %A %B %P
                      merge.undine.recursive = undine-base
                      merge.undine-base.driver = <python> -P -m undine merge-driver --virtual-base %O %A %B %P
@@ -142,9 +142,10 @@ REPORTS = "undine-merge"                    # in the git dir: the reports of the
 # what git-setup's .gitignore keeps out (history.py never lists it either): job results, tapeout bundles, the
 # assistant's log, the dependencies installed from undine.lock (all at the top of the project directory) and the legacy
 # layout.oas a split leaves in a library
-# a changeset's record is design history and is kept; the copies of its check runs (evidence) and the API's
-# request log (with the results it keeps for retries) are not
-GITIGNORE = ["/runs/", "/tapeout/", "/llm/", "/.undine/", "*.pre-split",
+# and of the changesets: their records (left out of every commit Undine makes, and rewritten after it: a tracked one
+# would never stay clean), the copies of their check runs (evidence) and the API's request log (with the results it
+# keeps for retries)
+GITIGNORE = ["/runs/", "/tapeout/", "/llm/", "/.undine/", "*.pre-split", "/changesets/*.json",
              "/changesets/*/evidence/", "/changesets/requests.jsonl", "/changesets/requests/"]
 VIEWS = (".sch", ".sym", layoutstore.SUFFIX, yamlmerge.SUFFIXES["netlist"])     # what DRC / LVS see of a cell
 _MODULES = {"schematic": schmerge, "symbol": schmerge, "layout": layoutmerge, "netlist": yamlmerge,

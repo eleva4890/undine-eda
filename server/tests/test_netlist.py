@@ -278,6 +278,68 @@ def test_the_watch_reads_outside_edits_right_away_and_logs_them(tmp_path):
     assert srv.netlist_editor("p", "l", "top").can_undo_redo() == {"undo": False, "redo": False}   # an import is not undone
 
 
+def test_missing_symbols_keep_the_netlist_and_log_nothing(tmp_path, capsys):
+    """A server started while a symbol is missing (dependencies not installed yet: a fresh clone before `undine lib
+    sync`) reads every schematic again: the instances of the missing symbol are not dropped from the netlist, and
+    nothing is logged as an edit outside Undine. Once the symbol is back, the drawing is read again."""
+    _devices()
+    root = tmp_path / "projects"
+    srv = Server(root, {}, [root])
+    c = TestClient(create_app(srv, None))
+    assert c.post("/api/projects", json={"name": "p"}).status_code == 200
+    assert c.post("/api/p/p/libs", json={"name": "l"}).status_code == 200
+    lib = root / "p/libs/l"
+    (lib / "r").mkdir()
+    (lib / "r" / "r.sym").write_text(R_SYM)
+    assert c.post("/api/p/p/l/l/cells", json={"name": "top", "views": ["schematic"]}).status_code == 200
+    ed = srv.editor("p", "l", "top", "schematic")
+    ed.add_instance("l/r/r.sym", 0, 0, props={"name": "R1", "value": "1k"})
+    sch = lib / "top" / "top.sch"
+    npath = netlist.path_of(sch)
+    text = npath.read_text()
+    assert "R1" in netlist.load(npath)["instances"]
+    (lib / "r" / "r.sym").rename(tmp_path / "r.sym")                             # the symbol gone
+    netlist._SYNCED.clear()                                                       # a restarted server
+    watch = netlist.Watcher(srv)
+    assert watch.scan() == [str(sch)]
+    assert npath.read_text() == text and netlist.held(sch)                       # kept as it was, not written
+    assert not [r for r in srv.oplog("p", "l").read(limit=100) if r["op"] == "import_drawing"]
+    assert "missing symbol l/r/r.sym (instance R1)" in capsys.readouterr().err
+    res = xschem.SymbolResolver(srv.project("p").symbol_paths())
+    assert "R1" in netlist.current(sch, res, write=False)["instances"]          # a consumer gets it too
+    watch.scan()
+    assert capsys.readouterr().err == ""                                          # said once
+    (tmp_path / "r.sym").rename(lib / "r" / "r.sym")                             # back: read again, nothing changed
+    assert watch.scan() == [str(sch)] and not netlist.held(sch)
+    assert watch.scan() == []
+    assert npath.read_text() == text
+    assert not [r for r in srv.oplog("p", "l").read(limit=100) if r["op"] == "import_drawing"]
+
+
+def test_an_edit_while_symbols_are_missing_keeps_their_instances(cell, tmp_path, capsys):
+    """An edit in Undine of a drawing whose symbols are missing (netlist.sync) keeps the instances of those symbols in
+    the netlist, and the drawing is read again once they are found; an instance the edit deleted stays deleted."""
+    lib, resolver, ed = cell
+    sch = lib / "div.sch"
+    netlist.sync(sch, resolver)
+    (lib / "r.sym").rename(tmp_path / "r.sym")                                   # the symbol gone
+    ed.delete([{"k": "i", "id": "R2"}])
+    m = netlist.load(netlist.path_of(sch))
+    assert list(m["instances"]) == ["R1", "R3"] and netlist.held(sch)
+    assert "missing symbol r.sym (instance R1)" in capsys.readouterr().err
+    assert list(netlist.current(sch, resolver)["instances"]) == ["R1", "R3"]      # held: kept, said once
+    assert capsys.readouterr().err == ""
+    (tmp_path / "r.sym").rename(lib / "r.sym")                                   # back: read again
+    assert list(netlist.current(sch, resolver)["instances"]) == ["R1", "R3"] and not netlist.held(sch)
+
+
+def test_missing_pin_symbols_keep_the_ports():
+    """A port whose pin symbol is missing (Xschem's devices library not found) is not dropped either."""
+    before = {**netlist.empty(), "ports": [{"name": "A", "type": "ipin"}]}
+    assert netlist._drops_missing(before, netlist.empty(), ["missing symbol devices/ipin.sym (instance p1)"])
+    assert not netlist._drops_missing(before, netlist.empty(), [])                # deleted, with every symbol found
+
+
 def test_read_only_libraries_get_no_netlist_files(tmp_path):
     """A PDK (or a pinned dependency) is often writable on disk, e.g. installed in the home directory: opening, reading,
     netlisting or watching its schematics must still never write a netlist file there."""
