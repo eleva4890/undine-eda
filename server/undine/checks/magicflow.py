@@ -212,7 +212,7 @@ def extraction_layout(layout: kdb.Layout, cell: str, pdk: Pdk, *, top_only: bool
     """Magic treats the extra copy of an IHP tap marker on the drawing layer as a port.
     Remove only the paired marker in generated taps, never a user pin or the original layout.
     PEX already drops every child label when flattening."""
-    if pdk.family != "ihp-sg13" or (labels := layout.find_layer(63, 0)) is None:
+    if getattr(pdk, "family", None) != "ihp-sg13" or (labels := layout.find_layer(63, 0)) is None:
         return layout
     top = layout.cell(cell)
     result = layout

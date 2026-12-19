@@ -188,7 +188,7 @@ def start_lvs(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, cell
         opts = options or {}
         _export(stdcells.layout_for_lvs(layout, cell, pdk) or layout, cell, gds,
                 top_labels_only=pdk.profile.lvs_rd(opts, pdk.name).get("run_mode") == "flat",
-                ihp_devices=pdk.family == "ihp-sg13")
+                ihp_devices=getattr(pdk, "family", None) == "ihp-sg13")
         sch = job.path / "schematic.spice"
         if isinstance(schematic_netlist, Path):
             sch.write_text(schematic_netlist.read_text())
