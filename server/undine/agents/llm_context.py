@@ -426,6 +426,8 @@ def _eff(e: dict, names: dict[str, str] | None = None) -> str:
         return f"{'new' if e['do'] == 'add' else 'removed'} layout cell {e.get('cell', '')}" + \
             (f" (its {e['_held']})" if e.get("_held") else "")
     if e["k"] == "l":
+        if e.get("kept"):                    # deleted (delete_library) with its files, or brought back by a restore
+            return f"{'removed' if e['do'] == 'del' else 'brought back'} library {e.get('lib', '')}"
         return f"new library {e.get('lib', '')}"
     if e["k"] == "d":                        # a dependency operation (changeset.py, the project log)
         if e.get("pdk"):

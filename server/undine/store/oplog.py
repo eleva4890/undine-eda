@@ -34,6 +34,11 @@ operation, including future ones) and are complete enough to apply them backward
     {"k": "l", "do": "add", "lib": "cdac"}                       # the library itself was created (project.json, libs/<lib>;
                                                                  # its own log's first record, cell / view null); reverting
                                                                  # keeps it, a changeset's restore takes it out (changeset.py)
+    {"k": "l", "do": "del", "lib": "cdac", "kept": "cdac-1a2b3c4d",  # the library was deleted (delete_library): its folder set
+     "spec": "libs/cdac", "at": 1}                               # aside as `kept` beside the working copy, its project.json
+                                                                 # entry and place; its log stays. A changeset's restore
+                                                                 # brings it back ({"do": "add", "kept": ...} in the restore's
+                                                                 # record; inverting that sets it aside again)
 
 Undo / redo are operations too ({"op": "undo", "of": <seq>}), so the log stays append-only and the undo
 stack survives a restart: it is replayed from the log.

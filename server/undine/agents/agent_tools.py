@@ -2094,7 +2094,8 @@ def delete_cell(c: ToolCtx, a: dict):
     """A cell's views (layout, schematic, symbol) out of a library of the changeset: each recorded with its content
     (a layout cell's shapes and instances, a file's text), so restore_changeset (and undo) brings it back. Refused while
     anything places it: the layout cell in another cell's layout, the symbol in a schematic (a testbench too), the
-    schematic while its symbol stays and is placed."""
+    schematic while its symbol stays and is placed. With intent, its design intent goes too (recorded entry by entry,
+    as the intent panel's YAML edit records it), only with the last of its views."""
     with c.srv.changeset_lock:
         return _delete_cell(c, a)
 
@@ -2116,16 +2117,26 @@ def _delete_cell(c: ToolCtx, a: dict):
     db = c.srv.db(work, lib) if library.has_layout() or (work, lib) in getattr(c.srv, "dbs", {}) else None
     has = {"schematic": files["schematic"].is_file(), "symbol": files["symbol"].is_file(),
            "layout": db is not None and (x := db.layout.cell(cell)) is not None and not x.is_ghost_cell()}
+    intent_file = library.cell_path(cell, ".intent.yaml")
+    with_intent = bool(a.get("intent")) and intent_file.is_file()
     views = a.get("views")
     if views is None:
         views = [v for v in DELETABLE_VIEWS if has[v]]
-        if not views:
-            raise ToolError(f"{lib}/{cell} has no layout, schematic or symbol view: list_cells shows the cells")
-    if not isinstance(views, list) or not views or set(views) - set(DELETABLE_VIEWS):
+        if not views and not with_intent:
+            raise ToolError(f"{lib}/{cell} has no layout, schematic or symbol view"
+                            + (" (only its design intent: intent: true deletes it)" if intent_file.is_file() else "")
+                            + ": list_cells shows the cells")
+    if views == [] and a.get("intent") and not with_intent:
+        raise ToolError(f"{lib}/{cell} has no design intent: nothing to delete")
+    if not isinstance(views, list) or not (views or with_intent) or set(views) - set(DELETABLE_VIEWS):
         raise ToolError("views is a list of layout, schematic and / or symbol (default: every one the cell has)")
     views = [v for v in DELETABLE_VIEWS if v in views]
     if (missing := [v for v in views if not has[v]]):
         raise ToolError(f"{lib}/{cell} has no {' and no '.join(missing)} view")
+    left = [v for v in DELETABLE_VIEWS if has[v] and v not in views]
+    if with_intent and left:
+        raise ToolError(f"{lib}/{cell}'s design intent goes only with its last views: its {' and '.join(left)} "
+                        "would stay (list them in views too, or leave views out)")
     why: list[str] = []
     if "layout" in views:
         with db.lock:
@@ -2144,13 +2155,13 @@ def _delete_cell(c: ToolCtx, a: dict):
     created = _created(c, c.changeset).get(lib, {}).get(cell, [])
     out: dict = {"cell": f"{lib}/{cell}", "views": views,
                  "made_by_this_changeset": [v for v in views if v in created]}
+    if with_intent:
+        out["intent"] = intent_file.name
     if "layout" in views:
         with db.lock:
             kids = sorted({db.layout.cell(k).name for k in db.layout.cell(cell).each_child_cell()})
         if kids:
             out["children_left"] = kids[:12] + ([f"… {len(kids) - 12} more"] if len(kids) > 12 else [])
-    left = [v for v in DELETABLE_VIEWS if has[v] and v not in views]
-    intent_file = library.cell_path(cell, ".intent.yaml")
     if dry:
         return {"dry_run": True, **out, "note": "nothing was deleted; call again without dry_run"}
     _check_limit(c)
@@ -2171,6 +2182,11 @@ def _delete_cell(c: ToolCtx, a: dict):
                 with ed.recording("delete_cell", {"cell": cell, "view": v}, c.actor, why_, c.changeset):
                     ed.delete_file()
                 done.append((ed, v))
+        if with_intent:                             # emptied: the file goes (IntentEditor._write)
+            ed = c.srv.intent_editor(work, lib, cell)
+            with ed.recording("delete_cell", {"cell": cell, "view": "intent"}, c.actor, why_, c.changeset):
+                ed.replace("")
+            done.append((ed, "intent"))
     except (KeyError, ValueError, PermissionError) as e:
         undone = []
         for part, v in reversed(done):
@@ -2192,8 +2208,10 @@ def _delete_cell(c: ToolCtx, a: dict):
         notes.append("the cells it placed stay (delete_unused_cells takes generated ones nothing places any more)")
     if left:
         notes.append(f"its {' and '.join(left)} stay{'s' if len(left) == 1 else ''}")
+    elif a.get("intent") and not with_intent:
+        notes.append("it had no design intent to delete")
     elif intent_file.is_file():
-        notes.append(f"its design intent ({intent_file.name}) stays")
+        notes.append(f"its design intent ({intent_file.name}) stays (intent: true deletes it too)")
     return {"ok": True, **out, "note": "; ".join(notes)}
 
 
@@ -3129,6 +3147,9 @@ def _create_library(c: ToolCtx, a: dict):
         raise ToolError(f"library {name} exists" + (f" ({have.origin}, read-only)" if have.readonly else "") +
                         ": use it, or choose another name")
     log = c.srv.oplog(work, name)
+    if log.own():                                                # its records would be taken out with the new one's
+        raise ToolError(f"library {name} was deleted in this changeset: restore_changeset to a point before that "
+                        "brings it back; or choose another name")
     log.guard()
     try:
         prj.create_library(name)
@@ -3139,6 +3160,80 @@ def _create_library(c: ToolCtx, a: dict):
     c.writes += 1
     return {"ok": True, "library": name,
             "note": "the library is in your working copy only; create its cells with create_cell (lib: this library)"}
+
+
+def delete_library(c: ToolCtx, a: dict):
+    """A library of the project's own out of the working copy (Changesets.delete_library): its folder set aside until
+    the changeset closes and its project.json entry removed, recorded in its log ({"k": "l", "do": "del"}), so
+    restore_changeset brings it back; applying the changeset removes it from the project. Refused while a schematic
+    of another library places one of its symbols."""
+    with c.srv.changeset_lock:
+        return _delete_library(c, a)
+
+
+def _delete_library(c: ToolCtx, a: dict):
+    from undine.store.changeset import _lib_dirs
+
+    name = str(a.get("name") or "").strip()
+    if not name:
+        raise ToolError("name is required: the library to delete")
+    dry = bool(a.get("dry_run"))
+    work = c.work if dry else c.need_changeset()
+    prj = c.srv.project(work)
+    library = prj.libraries().get(name)
+    if library is None:
+        raise ToolError(f"no library {name}: list_cells shows the libraries")
+    if library.origin == "dep":
+        raise ToolError(f"library {name} is a dependency: propose_dependency action=remove takes it out")
+    if library.origin != "project":
+        raise ToolError(f"library {name} is read-only ({library.origin}): only a library of the project is deleted here")
+    if library.readonly or name not in _lib_dirs(prj):           # Working: read-only in a changeset
+        raise ToolError(f"library {name} lives outside the project folder: only a library inside it is deleted here")
+    users = []
+    for other in prj.library_specs():                  # as _symbol_users: one outside the project folder too
+        if other == name:
+            continue
+        try:
+            schs = prj.library(other).cell_files((".sch",))
+        except KeyError:
+            continue
+        except ValueError as e:                        # FlatLayoutError: a user must never be missed
+            raise ToolError(str(e)) from e
+        for user, views in schs.items():
+            try:
+                comps = xschem.parse(views[".sch"].read_text(errors="replace")).comps
+            except Exception:
+                continue
+            if any((ref := cellpath.parse_ref(x.sym.replace("\\", "/"))) is not None and ref[0] == name for x in comps):
+                users.append(f"{other}/{user}")
+    if users:
+        raise ToolError(f"library {name} is not deleted: its symbols are placed in {', '.join(users[:6])}"
+                        f"{' ...' if len(users) > 6 else ''} (delete or replace those instances first)")
+    db = getattr(c.srv, "dbs", {}).get((work, name))       # a layout as the server holds it (unsaved edits too)
+    try:
+        if db is not None:
+            with db.lock:
+                lay = ([x.name for x in db.layout.each_cell() if not x.is_ghost_cell()], [])
+        cells = sorted(x["name"] for x in library.cells(lay if db is not None else None))
+    except (KeyError, ValueError, OSError):
+        cells = []
+    out = {"library": name, "cells": cells[:24] + ([f"… {len(cells) - 24} more"] if len(cells) > 24 else [])}
+    if dry:
+        return {"dry_run": True, **out, "note": "nothing was deleted; call again without dry_run"}
+    _check_limit(c)
+    if not (a.get("reason") or "").strip():
+        raise ToolError("reason is required: say why this change is made")
+    log = c.srv.oplog(work, name)
+    log.guard()
+    try:
+        effect = c.cs.delete_library(work, name)
+    except (ChangesetError, OSError, ValueError) as e:
+        raise ToolError(f"library {name} is not deleted: {e}") from e
+    log.append({"op": "delete_library", "args": {"name": name}, "actor": c.actor, "reason": a["reason"],
+                "changeset": c.changeset, "cell": None, "view": None, "sha": None, "effects": [effect]})
+    c.writes += 1
+    return {"ok": True, **out, "note": "recorded with its files: restore_changeset to a point before this brings it back; "
+                                       "applying the changeset removes it from the project (its log stays in history/)"}
 
 
 ROTATIONS = (0, 90, 180, 270)
@@ -5644,6 +5739,14 @@ TOOLS: list[dict] = [
     {"name": "create_library", "write": True, "fn": create_library,
      "description": "Create a library in the project, in your changeset (for a block of its own, e.g. the cells a generator writes). Then create_cell / import_layout into it.",
      "input_schema": _obj({"name": S, **REASON}, ["name", "reason"])},
+    {"name": "delete_library", "write": True, "fn": delete_library,
+     "description": "Delete a library of the project (one of its own, e.g. a scratch library from create_library) in your "
+                    "changeset: its folder with every cell, and its project.json entry. Refused while a schematic of another "
+                    "library places one of its symbols. Recorded with its files: restore_changeset to a point before brings "
+                    "it back; applying the changeset removes it from the project. dry_run lists its cells and deletes nothing. "
+                    "A dependency goes with propose_dependency action=remove.",
+     "input_schema": _obj({"name": S, "dry_run": {"type": "boolean", "description": "check and list its cells, delete nothing"},
+                           **REASON}, ["name"])},
     {"name": "place_cell", "write": True, "fn": place_cell,
      "description": "Place a layout cell in cell's layout at x, y (um: where the child's origin goes): a cell of lib, of another library child_lib (copied in with the cells under it), or a PDK standard cell by name (sky130_fd_sc_hd__nand2_1, from the PDK's GDS). rot 0/90/180/270 degrees, mirror flips about the x axis first. columns / rows with pitch_x / pitch_y (um) make one regular array instance (e.g. CDAC unit capacitors; at most 1048576 elements). name binds it to a schematic instance, as sync_layout binds devices (an array or a cell that is not the device's PCell is then your own layout: sync_layout never replaces it); without it the instance is unbound. The answer warns about the binding, and when cells under a copied child were renamed (lib has others of those names).",
      "input_schema": _obj({**LIBCELL, "child": S, "child_lib": S, "x": {"type": "number"}, "y": {"type": "number"},
@@ -5725,9 +5828,12 @@ TOOLS: list[dict] = [
                     "schematic while the symbol stays and is placed. Recorded with the content (shapes and instances, the "
                     "files' text): restore_changeset to a point before brings it back; applying the changeset removes it "
                     "from the project. The cells its layout placed stay (delete_unused_cells takes generated ones); "
+                    "its design intent stays unless intent: true (then the whole cell goes). "
                     "dry_run says what would go. The answer says which views this changeset itself had created.",
      "input_schema": _obj({**LIBCELL, "views": {"type": "array", "items": {"type": "string", "enum": list(DELETABLE_VIEWS)},
                                                 "description": "the views to delete (default: every one the cell has)"},
+                           "intent": {"type": "boolean", "description": "delete the cell's design intent too (only "
+                                      "with its last views; restore_changeset brings it back)"},
                            "dry_run": {"type": "boolean", "description": "check and say what would go, delete nothing"},
                            **REASON}, ["lib", "cell"])},
     {"name": "place_pcell", "write": True, "fn": place_pcell,

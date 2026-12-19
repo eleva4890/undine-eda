@@ -479,6 +479,34 @@ def test_a_revert_takes_out_a_library_the_changeset_made_that_has_no_file_left()
     assert cs.revert("p", cid, "user")["status"] == "reverted" and sorted(srv.project("p").library_specs()) == ["l"]
 
 
+def test_killed_while_applying_a_deleted_library_the_recovery_removes_its_folder(monkeypatch):
+    """git keeps no folder: the apply of a delete_library takes the library's empty folder out after the merge; a
+    server killed before that leaves it, and the recovery takes it out (merging.json has the libraries' folders)."""
+    from undine.agents import agent_tools as T
+    root, srv, cs, p = tg.committed_project()
+    c = TestClient(create_app(srv, None))
+    meta = cs.create("p", "New library", "r", "agent:t")
+    assert c.post(f"/api/p/{meta['preview']}/libs", json={"name": "m"}).status_code == 200
+    cellfiles.at(srv.project(meta["preview"]).library("m").path, "r.sym").write_text(tc.R_SYM)
+    cs.apply("p", meta["id"], "user")
+    ctx = T.ToolCtx(srv, "p", actor="agent:t")
+    assert not T.call(ctx, "open_changeset", {"title": "drop m", "reason": "r"})[1]
+    res, err = T.call(ctx, "delete_library", {"name": "m", "reason": "a scratch library"})
+    assert not err, res
+
+    def die(*a, **k):
+        raise Killed()
+
+    with monkeypatch.context() as m:
+        m.setattr(csmod.branches, "commit_merge", die)
+        with pytest.raises(Killed):
+            cs.apply("p", ctx.changeset, "user")
+    assert (p / "libs" / "m").is_dir() and not any((p / "libs" / "m").rglob("*.sym"))
+    srv, cs = restart(root)
+    assert cs.get("p", ctx.changeset)["status"] == "applied"
+    assert "m" not in srv.project("p").library_specs() and not (p / "libs" / "m").exists()
+
+
 def test_a_refused_apply_puts_back_only_what_its_save_wrote(monkeypatch):
     """The project's unsaved layout edit is saved before the merge; another process then writes a record into the
     log and a layout cell file: the compare-and-swap refuses the apply (409), and putting the save back keeps both."""

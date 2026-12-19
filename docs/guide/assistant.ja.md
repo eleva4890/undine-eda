@@ -91,7 +91,7 @@ echo 'ANTHROPIC_API_KEY=sk-ant-...' >> ~/.undine/env      # optional: UNDINE_LLM
 (座標は µm、5 nm にスナップ): `get_layout_info`、`get_device_geometry`、`query_shapes`、`sync_layout`(レイアウトビューを作る。回路図の
 パラメータ変更に合う PCell に、その場で差し替える。足りないデバイスを置き、`sky130_fd_sc_hd__inv_1` のような PDK の標準セルは PDK の GDS
 から取る)、`place_pcell`、`place_array`、`add_box`、`add_path`、`add_label`、`move_instance`、`swap_instances`、`delete_instances`、
-`delete_shapes`、`delete_unused_cells`、`delete_cell`、`restore_changeset`、ブロックを組み立てる `create_library`、`place_cell`、`import_layout`(後述)、Tiny Tapeout のタイルを組み立てる `tt_frame`、`tt_connect_pin`、`tt_power`、`tt_tie_row`、`tt_antenna_diode`、`tt_floorplan`、`tt_connectivity`([タイルを組み立てる](tapeout.ja.md#assembling-a-tile))。
+`delete_shapes`、`delete_unused_cells`、`delete_cell`、`restore_changeset`、ブロックを組み立てる `create_library`、`delete_library`、`place_cell`、`import_layout`(後述)、Tiny Tapeout のタイルを組み立てる `tt_frame`、`tt_connect_pin`、`tt_power`、`tt_tie_row`、`tt_antenna_diode`、`tt_floorplan`、`tt_connectivity`([タイルを組み立てる](tapeout.ja.md#assembling-a-tile))。
 PDK のレイヤースタック上に描くツール(sky130、GF180MCU、IHP SG13G2。タップとリングは sky130 のみ): `route`(1 層の配線を 2 つの端の間に引く。端は点、`"XMS:S"` のようなデバイス端子(1 つの部品のものは `"child@x,y:S"`)、
 名前で指したネット。端が別の層にあればビアスタックでつなぐ。直線、L 字、Z 字、行く手にあるものを回り込む道のうち、ほかのネットに触れず
 スペースを守る最初のもの。ポリを拡散の上には通さない。点と曲がり角はすべて 5 nm グリッドに乗る。ビアのパッドは出ていく向きに沿わせ、
@@ -151,6 +151,12 @@ PDK のレイヤースタック上に描くツール(sky130、GF180MCU、IHP SG1
 - `create_library(name)` はプロジェクトにライブラリを追加します(名前は **新しいライブラリ** と同じ規則で、英数字と `_ . + -`。PDK や
   依存ライブラリのものも含め、プロジェクトにすでにあるライブラリの名前は使えません)。新しいライブラリのログに記録されてレビューに表示され、
   changeset を採用すると `project.json` に加わります。
+- `delete_library(name)` はプロジェクト自身のライブラリを削除します。前に採用した changeset で `create_library` で作った作業用の
+  ライブラリなどです。フォルダをすべてのセルごと消し、`project.json` の項目を取り除きます。ほかのライブラリの回路図がそのシンボルを
+  置いている間、また依存ライブラリ、PDK のライブラリ、プロジェクトのフォルダの外にあるライブラリは断ります(依存ライブラリは `propose_dependency` の `action: remove` で外します)。
+  フォルダは changeset が閉じるまで作業コピーの横に残すので、戻せばライブラリが元のまま戻ります。changeset を採用するとプロジェクトから
+  取り除かれ、ログは `history/` に残ります。changeset の中で削除したライブラリを、そこで同じ名前で作り直すことはできません。削除の前の
+  時点に戻してください。
 - `place_cell(lib, cell, child, x, y)` はレイアウトセルを、その原点が x, y に来るように置きます。置けるのは、`lib` のセル、ほかのライブラリの
   セル(`child_lib`。レイアウトエディタでほかのライブラリのセルを置くときと同じく、下のセルごと `lib` にコピーします)、名前で指定した PDK の
   標準セル(`sky130_fd_sc_hd__nand2_1`。ライブラリは名前から決まり、レイアウトは置くときに PDK の `libs.ref/<library>/gds` の GDS から
@@ -173,7 +179,7 @@ PDK のレイヤースタック上に描くツール(sky130、GF180MCU、IHP SG1
 changeset をコピーや取り込みの前のチェックポイントに戻すと、それで入ったセルも取り除きます。ただし、ほかの何かがそのセルを変えていない場合に
 限ります(記録には、入ったときの中身が残っています。ライブラリのセルファイルから読み直しても、その中身は変わりません)。`create_library` の前の
 チェックポイントに戻すと、セルがなくなったあとでライブラリもログごと取り除きます。記録された操作が作っていないファイルがあれば、戻すのを
-断ります。
+断ります。`delete_library` の前のチェックポイントに戻すと、ライブラリがファイルごと戻ります。
 
 **エージェントが操る回路図駆動のデバイス。** `sync_layout` は、回路図しかないセルにレイアウトビューを作ります。MIM コンデンサの `MF` が
 求める数のユニットを、ルールどおりのピッチの 1 つのアレイとして置きます。MOSFET には、ソース / ドレインがバルクのネットにあるときだけ
@@ -218,7 +224,9 @@ changeset をコピーや取り込みの前のチェックポイントに戻す�
 - `delete_cell(lib, cell, views?)` は、changeset のセルを削除します。レイアウト、回路図、シンボルのどれか(既定では持っているビュー
   すべて)で、もういらなくなった試作のセルなどに使います。どこかに置かれている間は断ります(レイアウトのセルが別のレイアウトに、
   シンボルが回路図やテストベンチに置かれているとき、置かれたシンボルを残して回路図だけを消すとき)。中身ごと記録するので、戻せば
-  元に戻り、changeset を採用するとプロジェクトから取り除かれます。そのレイアウトが置いていたセルは残ります。
+  元に戻り、changeset を採用するとプロジェクトから取り除かれます。そのレイアウトが置いていたセルは残ります。セルの設計意図も残りますが、
+  `intent: true` を付けると同じ操作の中で消します(戻せば設計意図も戻ります)。これはセルの最後のビューと一緒のときだけで、セルは
+  何も残りません。
 - `get_changeset` は、この changeset が作ってまだ残っているセルをすべて `new_cells` に挙げます(`lib/cell` とそのビュー。生成した
   PCell のバリアントと、それを包む `_par` / `_tie` セルも含みます)。それ以外のセルはすべてベースラインのものです。
 
