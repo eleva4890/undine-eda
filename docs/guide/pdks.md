@@ -397,9 +397,13 @@ first`. Moving to the PDK the project names already is never refused.
 One upgrade changes the generated names of **`moscap_n`, `moscap_p`, `ptap1` and `ntap1`** on both IHP
 processes, including older SG13G2 installations. These cells now keep the text that KLayout LVS uses
 to identify the devices. Existing layouts keep their old cells. Regenerate the affected devices or
-replace manually placed instances, then rerun DRC and LVS. For Magic extraction, Undine removes the
+replace manually placed instances, then rerun DRC and LVS. KLayout LVS extracts regenerated `ptap1` and
+`ntap1` cells as devices. Include the corresponding taps in the schematic to avoid an LVS mismatch.
+
+For Magic extraction, Undine removes the
 duplicate tap markers (`sub!` on 40/0 and `well` on 31/0) from the extraction copy of generated taps.
-The layout and its GDS export keep both labels.
+The layout and its GDS export keep both labels. Imported taps without Undine PCell metadata bypass
+this filter, so Magic may interpret the markers as extra ports.
 
 For other PCells, unversioned SG13G2 and SG13G2 at `89d42ee6` keep the original cell names
 and metadata so that regenerating a cell preserves its content hash. Other versioned SG13G2 installations

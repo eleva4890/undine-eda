@@ -468,6 +468,9 @@ def test_pcell_device_labels(tmp_path, name, kind, marker, layer, device):
 @pytest.mark.parametrize("kind", ["ptap1", "ntap1"])
 def test_tap_marker_is_not_a_magic_port(tmp_path, name, kind):
     srv, ly, cell = _labelled_device(tmp_path, name, kind, "magic")
+    layer, marker = (40, "sub!") if kind == "ptap1" else (31, "well")
+    for i in (63, layer):
+        assert [s.text.string for s in ly.cell(cell).shapes(ly.layer(i, 0)).each() if s.is_text()] == [marker]
     # A real Metal1 port must survive, without an alias from the marker on 40/0 or 31/0.
     ly.cell(cell).shapes(ly.layer(8, 25)).insert(kdb.Text("CONTACT", kdb.Trans(390, 390)))
     ly.write(str(tmp_path / "tap.oas"))
@@ -476,7 +479,7 @@ def test_tap_marker_is_not_a_magic_port(tmp_path, name, kind):
     _wait(job)
     extracted = kdb.Layout()
     extracted.read(str(job.path / "input.gds"))
-    drawing = extracted.layer(40 if kind == "ptap1" else 31, 0)
+    drawing = extracted.layer(layer, 0)
     assert not any(s.is_text() for s in extracted.cell(cell).shapes(drawing).each())
     lines = (job.path / "c.spice").read_text().splitlines()
     assert next(s.split()[2:] for s in lines if s.lower().startswith(".subckt")) == ["CONTACT"], lines
