@@ -417,3 +417,66 @@ def test_sg13cmos5l_switching_variants_uses_the_right_pcell_library():
         path, _, info = pcell.generate(pdk, "nmos", {"w": "1u", "l": "0.13u"})
         assert info["bbox"][2] > info["bbox"][0]
         shutil.rmtree(path.parent)
+
+
+def _labelled_device(root, name, kind, tool):
+    from undine.pdks import pcell
+
+    pdk = pick_pdk(PDKS, name)
+    if not pdk or profiledata.revision_warning(name, pdk.commit) or not tools.find(tool) or not pcell.python_exe():
+        pytest.skip(f"{name} with PCells and {tool} required")
+    assert pcell.available(pdk), pcell.unavailable_reason(pdk)
+    params = {"w": "10u", "l": "10u"} if kind.startswith("moscap") else {}
+    path, cell, _ = pcell.generate(pdk, kind, params)
+    ly = kdb.Layout()
+    try:
+        ly.read(str(path))
+    finally:
+        shutil.rmtree(path.parent)
+    srv = Server(root / "projects", PDKS, [root])
+    srv.store.create("p", pdk.id).create_library("l")
+    return srv, ly, cell
+
+
+@pytest.mark.parametrize("name", ["ihp-sg13g2", "ihp-sg13cmos5l"])
+@pytest.mark.parametrize("kind, marker, layer, device", [
+    ("moscap_n", "moscap_n", None, "C0 A B sg13_moscap_n w=10u l=10u"),
+    ("moscap_p", "moscap_p", None, "C0 A B sg13_moscap_p w=10u l=10u"),
+    ("ptap1", "sub!", 40, "R0 A B ptap1 A=0.6084p P=3.12u"),
+    ("ntap1", "well", 31, "R0 A B ntap1 A=0.6084p P=3.12u"),
+], ids=["moscap_n", "moscap_p", "ptap1", "ntap1"])
+def test_pcell_device_labels(tmp_path, name, kind, marker, layer, device):
+    srv, ly, cell = _labelled_device(tmp_path, name, kind, "klayout")
+    for i in (63, layer) if layer else (63,):
+        assert [s.text.string for s in ly.cell(cell).shapes(ly.layer(i, 0)).each() if s.is_text()] == [marker]
+    top = ly.create_cell("device")
+    top.insert(kdb.CellInstArray(ly.cell(cell).cell_index(), kdb.Trans(1, True, 300, 600)))
+    ly.write(str(tmp_path / "device.gds"))
+    srv.db("p", "l").import_oas(tmp_path / "device.gds")
+    for target, mode in ((cell, "deep"), ("device", "deep"), ("device", "flat")):
+        ref = tmp_path / "ref.cir"
+        ref.write_text(f"* One device\n.SUBCKT {target}\n{device}\n.ENDS\n")
+        job = srv.start_lvs("p", "l", target, schematic_file=str(ref), options={"run_mode": mode})
+        result = _wait(job)
+        assert result["match"], result
+        assert any(c["layout"] == target and c["nets_ok"] == 2 and not c["nets_bad"]
+                   for c in result["circuits"]), result
+        assert device.split()[3] in (job.path / "extracted.cir").read_text().split()
+
+
+@pytest.mark.parametrize("name", ["ihp-sg13g2", "ihp-sg13cmos5l"])
+@pytest.mark.parametrize("kind", ["ptap1", "ntap1"])
+def test_tap_marker_is_not_a_magic_port(tmp_path, name, kind):
+    srv, ly, cell = _labelled_device(tmp_path, name, kind, "magic")
+    # A real Metal1 port must survive, without an alias from the marker on 40/0 or 31/0.
+    ly.cell(cell).shapes(ly.layer(8, 25)).insert(kdb.Text("CONTACT", kdb.Trans(390, 390)))
+    ly.write(str(tmp_path / "tap.oas"))
+    srv.db("p", "l").import_oas(tmp_path / "tap.oas")
+    job = srv.start_extraction("p", "l", cell, "c")
+    _wait(job)
+    extracted = kdb.Layout()
+    extracted.read(str(job.path / "input.gds"))
+    drawing = extracted.layer(40 if kind == "ptap1" else 31, 0)
+    assert not any(s.is_text() for s in extracted.cell(cell).shapes(drawing).each())
+    lines = (job.path / "c.spice").read_text().splitlines()
+    assert next(s.split()[2:] for s in lines if s.lower().startswith(".subckt")) == ["CONTACT"], lines

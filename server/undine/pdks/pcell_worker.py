@@ -13,8 +13,6 @@ import json
 import sys
 import warnings
 
-warnings.filterwarnings("ignore")
-
 
 def _call(x):
     return list(x() if callable(x) else x)
@@ -54,7 +52,26 @@ def _choices(p) -> list[str]:
     return [str(c) for c in _call(p.choice_values)]
 
 
+def _snap(pya, flat, g: int, keep_text: bool) -> None:
+    """Snap polygons after flattening. Leave selected PCells' text and transforms intact."""
+    for li in flat.layout().layer_indexes():
+        shapes = flat.shapes(li)
+        r = pya.Region(flat.begin_shapes_rec(li))
+        # A recursive Region can report non-empty even for a text-only layer.
+        if keep_text and not r.count():
+            continue
+        if r.is_empty():
+            continue
+        r.merge()
+        if keep_text:
+            shapes.clear(pya.Shapes.SAll & ~pya.Shapes.STexts)
+        else:
+            flat.clear(li)
+        shapes.insert(r.snapped(g, g))
+
+
 def main() -> None:
+    warnings.filterwarnings("ignore")
     spec, cmd = json.loads(sys.argv[1]), sys.argv[2]
     pya, lib = _load(spec)
     ly = lib.layout()
@@ -107,15 +124,10 @@ def main() -> None:
         flat.name = cellname
         # the PDK generators may work on a finer grid than the process's manufacturing grid: snap every layer
         g = max(1, round(spec.get("grid_nm", 5) * 0.001 / target.dbu))
-        for li in list(target.layer_indexes()):
-            r = pya.Region(flat.begin_shapes_rec(li))
-            if r.is_empty():
-                continue
-            r.merge()
-            flat.clear(li)
-            flat.shapes(li).insert(r.snapped(g, g))
+        _snap(pya, flat, g, spec.get("keep_text", False))
         b = flat.bbox()
-        if b.empty():
+        if b.empty() or (spec.get("keep_text") and not any(
+                pya.Region(flat.shapes(li)).count() for li in target.layer_indexes())):
             lines = [x for x in said.getvalue().splitlines() if x.strip()]
             sys.exit(f"PCell {name} produced no geometry for {params}" + (f": {lines[-1].strip()}" if lines else ""))
         meta = {"pcell": name, "params": params, **spec.get("origin", {})}

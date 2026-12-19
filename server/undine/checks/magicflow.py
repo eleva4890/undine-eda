@@ -7,6 +7,7 @@ antennacheck on the extracted layout.
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -18,6 +19,7 @@ from undine.store import provenance
 from undine import tools
 from undine.checks import stdcells, verify
 from undine.pdks.pdk import Pdk
+from undine.pdks.pcell import IHP_DEVICE_LABELS
 from undine.simulation.sim import Job, Jobs, stop
 
 
@@ -206,6 +208,39 @@ quit -noprompt
 """
 
 
+def extraction_layout(layout: kdb.Layout, cell: str, pdk: Pdk, *, top_only: bool = False) -> kdb.Layout:
+    """Magic treats the extra copy of an IHP tap marker on the drawing layer as a port.
+    Remove only the paired marker in generated taps, never a user pin or the original layout.
+    PEX already drops every child label when flattening."""
+    if pdk.family != "ihp-sg13" or (labels := layout.find_layer(63, 0)) is None:
+        return layout
+    top = layout.cell(cell)
+    result = layout
+    cells = [top] if top_only else [top, *(layout.cell(i) for i in top.called_cells())]
+    for c in cells:
+        raw = c.meta_info_value("undine.pdks.pcell")
+        if not raw:
+            continue
+        try:
+            kind = json.loads(raw)["pcell"]
+            layer = {"ptap1": 40, "ntap1": 31}[kind]
+            marker = IHP_DEVICE_LABELS[kind]
+        except (KeyError, TypeError, ValueError):
+            continue
+        li = layout.find_layer(layer, 0)
+        if li is None:
+            continue
+        positions = {s.text.trans for s in c.shapes(labels).each() if s.is_text() and s.text.string == marker}
+        if not positions:
+            continue
+        if result is layout:
+            result = layout.dup()
+        shapes = result.cell(c.name).shapes(li)
+        for sh in [s for s in shapes.each() if s.is_text() and s.text.string == marker and s.text.trans in positions]:
+            shapes.erase(sh)
+    return result
+
+
 def start_lvs(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, cell: str, lib: str,
               schematic_netlist: str, source_label: str = "", meta: dict | None = None) -> Job:
     exe, rc = _magic(pdk)
@@ -222,7 +257,8 @@ def start_lvs(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, cell
     with verify._launch_setup(jobs, job):
         # the PDK's physical cells (decap, fill, tap, antenna diode) without their devices, as the reference leaves
         # them out (stdcells.netgen_reference): what KLayout LVS does with them
-        verify._export(stdcells.layout_for_netgen(layout, cell, pdk) or layout, cell, job.path / "input.gds")
+        source = stdcells.layout_for_netgen(layout, cell, pdk) or layout
+        verify._export(extraction_layout(source, cell, pdk), cell, job.path / "input.gds")
         (job.path / "schematic.spice").write_text(schematic_netlist)
         (job.path / "extract.tcl").write_text(_EXT_TCL.format(cell=cell))
         env = _env(pdk)
@@ -332,7 +368,7 @@ def start_antenna(jobs: Jobs, project_path: Path, pdk: Pdk, layout: kdb.Layout, 
     job = verify._new_job(jobs, project_path, "drc", f"Magic antenna {lib}/{cell}",
                           {"cell": cell, "lib": lib, "tool": "magic", "deck": ANTENNA_DECK, **(meta or {})})
     with verify._launch_setup(jobs, job):
-        verify._export(layout, cell, job.path / "input.gds")
+        verify._export(extraction_layout(layout, cell, pdk), cell, job.path / "input.gds")
         hints = pdk.profile.magic_maskhints
         mh = f"gds maskhints {','.join(hints)}\n" if hints else ""
         (job.path / "antenna.tcl").write_text(_ANT_TCL.format(cell=cell, maskhints=mh))

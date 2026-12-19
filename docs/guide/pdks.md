@@ -394,7 +394,14 @@ first`. Moving to the PDK the project names already is never refused.
 
 **Reusing IHP PCells after a move**
 
-SG13G2 installations without a revision and SG13G2 at `89d42ee6` keep the original cell names
+One upgrade changes the generated names of **`moscap_n`, `moscap_p`, `ptap1` and `ntap1`** on both IHP
+processes, including older SG13G2 installations. These cells now keep the text that KLayout LVS uses
+to identify the devices. Existing layouts keep their old cells. Regenerate the affected devices or
+replace manually placed instances, then rerun DRC and LVS. For Magic extraction, Undine removes the
+duplicate tap markers (`sub!` on 40/0 and `well` on 31/0) from the extraction copy of generated taps.
+The layout and its GDS export keep both labels.
+
+For other PCells, unversioned SG13G2 and SG13G2 at `89d42ee6` keep the original cell names
 and metadata so that regenerating a cell preserves its content hash. Other versioned SG13G2 installations
 and SG13CMOS5L include the PDK revision and technology in the cell name's
 hash. SKY130 and GF180MCU names are unchanged.
