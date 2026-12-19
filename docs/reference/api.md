@@ -57,6 +57,12 @@ Conventions:
   caravel_user_project checkout on the server), `run`, `user_defines` and `dv` in `params` and then writes
   `caravel_user_project/` into the bundle ([The repository tree](../guide/tapeout.md#the-repository-tree)); a path
   outside `--import-root` is a 403, a missing one a 404, a cell with no finished LibreLane run a 400.
+- Every export (`POST .../l/{lib}/tapeout/{cell}/export`) takes `out_dir` in `params`: a folder under
+  `<project>/tapeout/` for the bundle in place of the target's (`scratch`, `scratch/sar`; 400 for `..`, an absolute
+  path or a name with other characters than letters, digits, `_`, `$`, `.` and `-`). The answer's `dir` says where it
+  went; `GET /api/p/{project}/tapeout/download/<folder>/<zip>` serves the zip from either. The agent tools
+  `tapeout_check`, `tapeout_suite` and `tapeout_export` do what `/check`, `/suite` and `/export` do
+  ([From an agent](../guide/tapeout.md#from-an-agent)).
 - Agents can also use the [MCP endpoint](../guide/assistant.md#mcp-external-llm-clients).
 
 ## Projects, PDKs and library dependencies

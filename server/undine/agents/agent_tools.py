@@ -5213,7 +5213,7 @@ def rewrite_renamed_references(c: ToolCtx, a: dict):
 
 BATCH_EXCLUDED = {"open_changeset", "list_changesets", "get_changeset", "batch", "run_checks", "run_simulation",
                   "run_rtl_sim", "run_librelane", "get_librelane_result", "wait_for", "check_specs", "sweep",
-                  "extract_parasitics", "cancel_job", "restore_changeset",
+                  "extract_parasitics", "cancel_job", "restore_changeset", "tapeout_suite", "tapeout_export",
                   # a step's put-back (a failure, dry_run) restores the working copy's files from its snapshot, which
                   # must not undo a dependency operation's install, nor a person's fetch replaying it meanwhile
                   "propose_dependency", "rewrite_renamed_references"}   # changeset management and jobs: not in a step
@@ -6173,6 +6173,16 @@ def _tt_tools() -> list[dict]:
 
 
 TOOLS += _tt_tools()          # Tiny Tapeout tile assembly (agents/tt_tools.py)
+
+
+def _tapeout_tools() -> list[dict]:
+    import sys
+
+    from undine.agents import tapeout_tools
+    return tapeout_tools.specs(sys.modules[__name__])
+
+
+TOOLS += _tapeout_tools()     # a shuttle target's checks, sign-off suite and bundle (agents/tapeout_tools.py)
 BY_NAME = {t["name"]: t for t in TOOLS}
 
 # The tools that read and check another agent's open changeset with `changeset` (call: _reader), as a verifier does:
@@ -6183,7 +6193,7 @@ READ_OTHER = frozenset({
     "query_shapes", "get_lvs_report", "check_device_integrity", "list_symbols", "render_schematic", "render_layout",
     "get_drc_report", "plot_waveform", "sample_waveform", "wait_for", "get_netlist", "get_drawing", "check_symbol",
     "get_intent", "get_readme", "get_rtl", "lint_rtl", "run_rtl_sim", "run_simulation", "cancel_job", "extract_parasitics",
-    "get_parasitics", "check_specs", "sweep", "run_checks", "get_dependency_status"})
+    "get_parasitics", "check_specs", "sweep", "run_checks", "get_dependency_status", "tapeout_check", "tapeout_suite"})
 READ_CHANGESET = {"type": "string", "description": "optional: another open changeset (its id, e.g. cs-1a2b3c) to read "
                   "and check instead of yours, as a verifier does: its working copy, without its write lock and without "
                   "making it yours (your own stays open in your session). What you start there (checks, extractions, "

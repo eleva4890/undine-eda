@@ -1143,29 +1143,38 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-_BUNDLE_NAME = re.compile(r"^[A-Za-z0-9_$][A-Za-z0-9_$.-]*$")
+def valid_bundle_name(name: str) -> bool:
+    """One ASCII path component shared by bundle export and download."""
+    return bool(name) and name.isascii() and name[0] not in ".-" and all(c.isalnum() or c in "_$.-" for c in name)
 
 
-def _bundle_dir(project_path: Path, target: str, top: str) -> Path:
-    """<project>/tapeout/<target>/<top>-<time>/, refused unless it stays there: `top` comes from the request (Tiny
-    Tapeout's top_module, which allow_fail lets past the tt_top check) or is a cell name, and it names the directory,
-    the GDS and the LEF."""
+def _bundle_dir(project_path: Path, target: str, top: str, out_dir=None) -> Path:
+    """<project>/tapeout/<out_dir>/<top>-<time>/ (out_dir default the target), refused unless it stays there: `top`
+    comes from the request (Tiny Tapeout's top_module, which allow_fail lets past the tt_top check) or is a cell name,
+    and it names the directory, the GDS and the LEF; `out_dir` comes from the request too (a scratch copy's bundles
+    apart from the real tile's)."""
     if target not in TARGETS:
         raise KeyError(f"unknown target {target}")
-    if not _BUNDLE_NAME.match(top or ""):
+    if not valid_bundle_name(top):
         raise ValueError(f"the top cell's name {top!r} names the bundle's directory and files: use letters, digits, "
                          "_, $, . and - only, not starting with . or -")
-    base = os.path.realpath(project_path / "tapeout" / target)
+    sub = str(out_dir or "").strip() or target
+    if not all(valid_bundle_name(x) for x in sub.split("/")):          # no .., no absolute path
+        raise ValueError(f"out_dir {out_dir!r} is a folder under <project>/tapeout/: names of letters, digits, _, $, . "
+                         "and - separated by /, none starting with . or -")
+    root = os.path.realpath(project_path / "tapeout")
+    base = os.path.realpath(os.path.join(root, sub))
     d = os.path.realpath(os.path.join(base, f"{top}-{time.strftime('%Y%m%d-%H%M%S')}"))
-    if not d.startswith(base + os.sep):
-        raise ValueError(f"the bundle's directory {d} is not under {base}")
+    if not base.startswith(root + os.sep) or not d.startswith(base + os.sep):
+        raise ValueError(f"the bundle's directory {d} is not under {root}")
     return Path(d)
 
 
 def export_bundle(project_path: Path, layout: kdb.Layout, lib: str, cell_name: str, pdk: Pdk, target: str, params: dict,
                   revision: str | None = None, provenance: dict | None = None, golden: Path | None = None,
                   vendor=None, caravel_tree: dict | None = None) -> dict:
-    """Writes <project>/tapeout/<target>/<top>-<time>/: GDS, LEF, Verilog stub, info.yaml, docs and report.json (+ zip).
+    """Writes <project>/tapeout/<target>/<top>-<time>/ (params["out_dir"]: tapeout/<out_dir>/<top>-<time>/): GDS, LEF,
+    Verilog stub, info.yaml, docs and report.json (+ zip).
     Tiny Tapeout's docs/info.md is the project's Markdown file params["docs"] names (tt_docs: with the images it shows,
     and a `tt_docs` check), else a page for the designer to complete (_info_md).
     `provenance` goes into report.json: {"layout": content hash of the exported cell, "signoff": Server.signoff()}.
@@ -1176,7 +1185,7 @@ def export_bundle(project_path: Path, layout: kdb.Layout, lib: str, cell_name: s
     docs = tt_docs(project_path, params.get("docs")) if target == "tt-sky130-analog" else None   # refused first
     top = ((params.get("top_module") or cell_name).strip() if target == "tt-sky130-analog" else
            cf_top(params) if target == "chipfoundry-caravel" else cell_name)
-    d = _bundle_dir(project_path, target, top)
+    d = _bundle_dir(project_path, target, top, params.get("out_dir"))
     (d / "gds").mkdir(parents=True)
     renamed = None
     if target == "tt-sky130-analog":
@@ -1244,5 +1253,5 @@ def export_bundle(project_path: Path, layout: kdb.Layout, lib: str, cell_name: s
               "note": "Local layout checks only. Run the sign-off suite (KLayout, Magic DRC, Magic+Netgen LVS) and the shuttle's own precheck before submitting."}
     (d / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     z = shutil.make_archive(str(d), "zip", d.parent, d.name)
-    return {"dir": str(Path("tapeout") / target / d.name), "zip": Path(z).name, "files": sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()),
+    return {"dir": str("tapeout" / d.relative_to(os.path.realpath(project_path / "tapeout"))), "zip": Path(z).name, "files": sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file()),
             "checks": checks, "report": report}

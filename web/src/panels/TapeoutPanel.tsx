@@ -103,13 +103,13 @@ export function TapeoutPanel({ project, lib, cell, version, toast }: {
     try {
       const r = await api.tapeoutExport(project, lib, cell, target, params);
       setBundle(r); setChecks(r.checks as Check[]);
-      await saveAs(r.zip, r.target);
+      await saveAs(r.zip, r.dir);
     } catch (e) { toast(apiErrorText(e), "error"); } finally { setBusy(false); }
   };
 
   // Chromium-based browsers let you choose the folder and name; others fall back to a normal download
-  const saveAs = async (zip: string, tgt: string = target) => {
-    const url = api.tapeoutDownloadUrl(project, tgt, zip);
+  const saveAs = async (zip: string, dir: string) => {
+    const url = api.tapeoutDownloadUrl(project, dir, zip);
     try {
       const w = window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }> };
       if (!w.showSaveFilePicker) throw new Error("no picker");
@@ -205,7 +205,7 @@ export function TapeoutPanel({ project, lib, cell, version, toast }: {
         <div className="note small">
           <div className="mono ellip">{bundle.dir}</div>
           {bundle.files.map((f) => <div key={f} className="mono dim">{f}</div>)}
-          <button onClick={() => saveAs(bundle.zip)}><Download size={12} /> {t("verification:tapeout.saveAs", { name: bundle.zip })}</button>
+          <button onClick={() => saveAs(bundle.zip, bundle.dir)}><Download size={12} /> {t("verification:tapeout.saveAs", { name: bundle.zip })}</button>
           <div className="dim" style={{ marginTop: 4 }}>{t("verification:tapeout.report")}</div>
         </div>
       )}

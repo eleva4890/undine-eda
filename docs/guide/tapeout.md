@@ -16,6 +16,11 @@ installs the project again from it ([Licences and vendoring](libraries.md#licenc
 lists the vendored trees and their licences. When a locked tree is in neither the store nor the install, the bundle
 is written without `vendor/`, `report.json` says why and the `vendor` check warns: run `lib sync`, then export again.
 
+Each export writes a new folder `<project>/tapeout/<target>/<top>-<time>/` and its zip beside it. To keep some bundles
+apart, for example those of a scratch copy of a tile with the same `top_module` as the real one, give `out_dir` in the
+export's `params`: a folder under `tapeout/` (`scratch`, or `scratch/sar`) that takes the place of `<target>`. The
+answer's `dir` says where the bundle went, and `GET /api/p/{project}/tapeout/download/<folder>/<zip>` serves its zip.
+
 ## Tiny Tapeout - SKY130 analog
 
 Its layout checks mirror the precheck of `tt-support-tools` (Apache-2.0) using the official pin table (`server/undine/data/tt_sky130A_analog.json`):
@@ -334,3 +339,22 @@ This target checks what every shuttle needs, for designs that target none of the
 - the highest metal.
 
 On a sky130 PDK its sign-off suite also runs Magic's [antenna check](#antenna-check).
+
+## From an agent
+
+An agent does what the panel does with three tools ([Agent and MCP](assistant.md)), each with `lib`, `cell` and
+`target`:
+
+- `tapeout_check(params)`: the target's layout checks, with the panel's fields as `params`.
+- `tapeout_suite(reuse)`: starts the sign-off suite and waits for it, like `run_checks`. Each row has the job, whether
+  it was reused, its state, whether it passed and a short summary. A check still running after the wait is named with
+  its job for `wait_for`.
+- `tapeout_export(params)`: writes the bundle, as **Export** does, and answers its `dir`, `path` on the server, `zip`
+  and `download` (the zip's HTTP path).
+
+With a changeset open they work on its working copy (`<project>~<id>`); `tapeout_check` and `tapeout_suite` also take
+`changeset` to check another agent's. A bundle exported from a working copy is removed with it when the changeset
+closes: export the bundle you submit once the changeset is applied. Once the session's changeset is applied (or
+otherwise closed), the three run on the project and say so in their `note`. The same three are the HTTP routes
+`POST /api/p/{project}/l/{lib}/tapeout/{cell}/check`, `/suite` and `/export`, which also take a working copy as the
+project.

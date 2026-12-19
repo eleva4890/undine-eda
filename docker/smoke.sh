@@ -41,7 +41,8 @@ curl -fsS http://127.0.0.1:$port/api/p/sky130_ip/changesets | grep -q "\"$cs\""
 $docker exec $name git -C $ip rev-parse -q --verify "refs/heads/undine/sky130_ip/$cs" >/dev/null
 $docker exec $name undine session end >/dev/null
 curl -fsS -X POST http://127.0.0.1:$port/api/p/sky130_ip/changesets/$cs/discard >/dev/null
-test "$($docker exec $name git -C $ip status --porcelain)" = "?? changesets/$cs.json"
+$docker exec $name test -f "$ip/changesets/$cs.json"
+test -z "$($docker exec $name git -C $ip status --porcelain)"
 # every spec of the 5T OTA measured and met: check_specs' summary `met` is "<met>/<specs>" and counts only status
 # "met" (not "not met", "not measured" or "not fully measured"), and nothing is still running or failed
 $docker exec $name undine call check_specs --project sky130_ip lib=sky130_ana_ip cell=ana_ota_5t | python3 -c '

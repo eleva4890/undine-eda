@@ -26,7 +26,7 @@
                                             takes it back at its start, before anything else writes the project
     <project>/runs/<job>/                   simulation, DRC and LVS jobs (status.json with inputs and output hashes,
                                             netlists, results, logs)
-    <project>/tapeout/<target>/             export bundles (+ .zip)
+    <project>/tapeout/<target>/             export bundles (+ .zip); tapeout/<out_dir>/ when the export names one
     <project>/llm/                          agent audit log (audit.jsonl), sent pictures, conversations (chats/)
                                             and agent turns with their progress (turns/<id>.json)
     .changesets/<project>/<id>/work         a changeset's working copy: a git worktree of its branch
