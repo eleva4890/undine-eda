@@ -77,7 +77,8 @@ def _mos_libraries(pdk: Pdk, text: str | None = None) -> list[Path]:
     if text is not None:
         # Keep LV for standard cells. Look for a four-terminal HV MOS call anywhere in
         # the netlist, including subcircuits, extracted views and continuation lines.
-        lines = re.sub(r"\n[ \t]*\+", " ", text)
+        lines = re.sub(r"^[ \t]*\*[^\n]*\n", "", text, flags=re.M)
+        lines = re.sub(r"\r?\n[ \t]*\+", " ", lines)
         if not re.search(r"^[ \t]*x\S+(?:[ \t]+\S+){4}[ \t]+sg13_hv_[np]mos(?=\s|$)", lines, re.I | re.M):
             return [primary]
     return [primary, primary.with_name("cornerMOShv.lib")]
@@ -88,8 +89,10 @@ def _select_sections(pdk: Pdk, text: str, corner: str | None) -> tuple[str, list
     profile = pdk.profile
     libraries = _mos_libraries(pdk)
     split = len(libraries) > 1
-    pat = re.compile(r"""^([ \t]*\.lib[ \t]+("[^"\n]+"|'[^'\n]+'|\S+)[ \t]+)([^\s;]+?)(?=[ \t]*(?:$|;|//|\$))""",
-                     re.M | re.I)
+    # Match the path even if the section or trailing syntax is unrecognized. Otherwise
+    # one valid .lib can hide a second statement that would stay at the old corner.
+    pat = re.compile(r"""^([ \t]*\.lib[ \t]+("[^"\n]+"|'[^'\n]+'|\S+)(?=\s|$)[ \t]*)"""
+                     r"(?:([^\s;]+?)(?=[ \t]*(?:\r?$|;|//|\$)))?", re.M | re.I)
     used = []
     bases = set()
 
@@ -98,6 +101,11 @@ def _select_sections(pdk: Pdk, text: str, corner: str | None) -> tuple[str, list
         if path not in libraries:
             if split and any(path.name == lib.name for lib in libraries):
                 raise ValueError(f"cannot override {path}: use the selected PDK's MOS libraries")
+            return m.group(0)
+        if not m.group(3):
+            if split:
+                raise ValueError(f"unrecognized IHP MOS model statement for {path.name}: "
+                                 "use .lib <path> <section> and put comments on a separate line")
             return m.group(0)
         current = m.group(3).lower() if split else m.group(3)
         if split:

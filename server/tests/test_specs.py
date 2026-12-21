@@ -210,11 +210,17 @@ def test_ihp_mos_sections(tmp_path, variant):
     mixed, note = Server._mismatch(prj, result.replace("mos_ss", "mos_ss_mismatch", 1), 57)
     assert mixed.count("mos_ss_mismatch") == 2 and ".option seed=57" in mixed and "seed 57" in note
     assert _select_sections(pdk, f".lib {hv} mos_tt", "mos_ff")[0] == f".lib {hv} mos_ff"
+    assert _select_sections(pdk, mixed, "mos_ff")[1] == ["mos_ff", "mos_ff"]
     for request in ("mos_tt", None):
+        for first, second in ((lv, hv), (hv, lv)):
+            with pytest.raises(ValueError, match="unrecognized IHP MOS model statement"):
+                _select_sections(pdk, f'.lib {first} mos_ss\n.lib "{second}" mos_ss * note', request)
         with pytest.raises(ValueError, match="different IHP MOS corners"):
             _select_sections(pdk, f".lib {lv} mos_ss\n.lib {hv} mos_ff", request)
     with pytest.raises(ValueError, match="selected PDK"):
         _select_sections(pdk, f".lib {lv} mos_tt\n.lib elsewhere/{hv.name} mos_tt", "mos_ff")
+    assert _mos_libraries(pdk, "X1 d g s b\n* note\n+ sg13_hv_nmos w=1u") == [lv, hv]
+    assert _select_sections(pdk, f".lib {hv} mos_ss\r\n.lib {lv} mos_ss\r\n", "mos_ff")[1] == ["mos_ff"] * 2
     hv.write_text(".lib mos_tt\n")
     with pytest.raises(ValueError, match="cornerMOShv.lib.*mos_ss_mismatch"):
         Server._mismatch(prj, result, 57)

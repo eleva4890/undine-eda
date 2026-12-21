@@ -440,6 +440,11 @@ Undine also includes `cornerMOShv.lib` when it finds an HV NMOS or PMOS instance
 netlist, including inside a subcircuit. If you supply model statements yourself, include both libraries
 for a mixed circuit. Use the selected PDK's absolute paths.
 
+Automatic detection does not scan external include files. When overriding a corner or requesting
+mismatch, put comments on separate lines if Undine cannot parse a MOS library statement.
+A corner override without a mismatch seed selects the nominal section of that corner, even if
+the schematic specifies a `_mismatch` section.
+
 A corner or device mismatch request applies to both MOS libraries. For example, requesting mismatch
 at `mos_ss` selects `mos_ss_mismatch` in both. To simulate different LV and HV corners, set both
 sections explicitly and omit the overrides. Undine rejects a common override of different corners.
