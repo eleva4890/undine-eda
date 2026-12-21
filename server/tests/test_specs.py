@@ -187,6 +187,41 @@ def test_a_spec_that_cannot_be_measured_says_why():
     shutil.rmtree(root)
 
 
+@pytest.mark.parametrize("variant", ["ihp-sg13g2", "ihp-sg13cmos5l"])
+def test_ihp_mos_sections(tmp_path, variant):
+    from types import SimpleNamespace
+
+    from undine.server.api import Server, _mos_libraries, _select_sections
+
+    profile = SimpleNamespace(model_lib="models/cornerMOSlv.lib", corners=["mos_tt", "mos_ss", "mos_ff"],
+                              mismatch_section="{corner}_mismatch", mismatch_param=None)
+    pdk = SimpleNamespace(root=tmp_path / variant, family="ihp-sg13", profile=profile)
+    lv, hv = _mos_libraries(pdk)
+    lv.parent.mkdir(parents=True)
+    for path in (lv, hv):
+        path.write_text(".lib mos_tt\n.lib mos_ss\n.lib mos_ff\n.lib mos_ss_mismatch\n")
+    assert _mos_libraries(pdk, "* sg13_hv_pmos\nX1 d g s b sg13_lv_nmos") == [lv]
+    assert _mos_libraries(pdk, ".subckt h d g s b\nX1 d g s b\n+ SG13_HV_PMOS W=1u\n.ends") == [lv, hv]
+    other = ".lib other.lib mos_tt"
+    text = f'.LIB "{hv}" mos_tt ; high\n.lib {lv} mos_tt\n{other}'
+    result, used = _select_sections(pdk, text, "mos_ss")
+    assert used == ["mos_ss", "mos_ss"] and result == text.replace("mos_tt", "mos_ss", 2)
+    prj = SimpleNamespace(pdk=pdk)
+    mixed, note = Server._mismatch(prj, result.replace("mos_ss", "mos_ss_mismatch", 1), 57)
+    assert mixed.count("mos_ss_mismatch") == 2 and ".option seed=57" in mixed and "seed 57" in note
+    assert _select_sections(pdk, f".lib {hv} mos_tt", "mos_ff")[0] == f".lib {hv} mos_ff"
+    for request in ("mos_tt", None):
+        with pytest.raises(ValueError, match="different IHP MOS corners"):
+            _select_sections(pdk, f".lib {lv} mos_ss\n.lib {hv} mos_ff", request)
+    with pytest.raises(ValueError, match="selected PDK"):
+        _select_sections(pdk, f".lib {lv} mos_tt\n.lib elsewhere/{hv.name} mos_tt", "mos_ff")
+    hv.write_text(".lib mos_tt\n")
+    with pytest.raises(ValueError, match="cornerMOShv.lib.*mos_ss_mismatch"):
+        Server._mismatch(prj, result, 57)
+    with pytest.raises(ValueError, match="cornerMOShv.lib.*mos_ff"):
+        _select_sections(pdk, text, "mos_ff")
+
+
 def test_sky130_corners_and_temperatures():
     _need()
     root, srv = _project("sky130A")

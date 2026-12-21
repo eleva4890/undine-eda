@@ -69,18 +69,63 @@ def _passed(st: dict) -> bool | None:
     return s.get("total") == 0 if "total" in s else bool(s.get("match"))
 
 
-def _set_corner(text: str, model_lib: Path, corner: str) -> tuple[str, int]:
-    """Points the `.lib <PDK model library> <section>` lines at another section; how many there were."""
-    pat = re.compile(r"^([ \t]*\.lib[ \t]+)(['\"]?)(\S+?)\2([ \t]+)(\S+)[ \t]*$", re.M | re.I)
-    n = 0
+def _mos_libraries(pdk: Pdk, text: str | None = None) -> list[Path]:
+    """Recognized MOS libraries, or those to include automatically for a netlisted schematic."""
+    primary = pdk.root / pdk.profile.model_lib
+    if getattr(pdk, "family", None) != "ihp-sg13" or primary.name != "cornerMOSlv.lib":
+        return [primary]
+    if text is not None:
+        # Keep LV for standard cells. Look for a four-terminal HV MOS call anywhere in
+        # the netlist, including subcircuits, extracted views and continuation lines.
+        lines = re.sub(r"\n[ \t]*\+", " ", text)
+        if not re.search(r"^[ \t]*x\S+(?:[ \t]+\S+){4}[ \t]+sg13_hv_[np]mos(?=\s|$)", lines, re.I | re.M):
+            return [primary]
+    return [primary, primary.with_name("cornerMOShv.lib")]
+
+
+def _select_sections(pdk: Pdk, text: str, corner: str | None) -> tuple[str, list[str]]:
+    """Apply a common corner (None means mismatch) to the PDK MOS libraries together."""
+    profile = pdk.profile
+    libraries = _mos_libraries(pdk)
+    split = len(libraries) > 1
+    pat = re.compile(r"""^([ \t]*\.lib[ \t]+("[^"\n]+"|'[^'\n]+'|\S+)[ \t]+)([^\s;]+?)(?=[ \t]*(?:$|;|//|\$))""",
+                     re.M | re.I)
+    used = []
+    bases = set()
 
     def repl(m):
-        nonlocal n
-        if Path(m.group(3)) != model_lib:
+        path = Path(m.group(2).strip("'\""))
+        if path not in libraries:
+            if split and any(path.name == lib.name for lib in libraries):
+                raise ValueError(f"cannot override {path}: use the selected PDK's MOS libraries")
             return m.group(0)
-        n += 1
-        return f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(2)}{m.group(4)}{corner}"
-    return pat.sub(repl, text), n
+        current = m.group(3).lower() if split else m.group(3)
+        if split:
+            base = current.removesuffix("_mismatch")
+            if base not in profile.corners:
+                raise ValueError(f"cannot override IHP MOS section {current!r} in {path.name}")
+            bases.add(base)
+            if len(bases) > 1:
+                raise ValueError("different IHP MOS corners: remove the override or select a common corner")
+        target = corner
+        if corner is None or split:
+            if not path.is_file():
+                raise ValueError(f"missing model library: {path}")
+            sections = set(re.findall(r"^[ \t]*\.lib[ \t]+(\S+)[ \t]*$",
+                                      path.read_text(errors="replace"), re.M | re.I))
+            if corner is None:
+                target = profile.mismatch_section.format(corner=current)
+                if current not in profile.corners and current in sections and (
+                        not split or current.endswith("_mismatch")):
+                    target = current
+            if target not in sections:
+                kind = "mismatch " if corner is None else ""
+                raise ValueError(f"{path.name}: the model library has no {kind}section {target} for corner {current}")
+        used.append(target)
+        return m.group(1) + target
+
+    result = pat.sub(repl, text)
+    return result, used
 
 
 def _is_cell_spice(statement: str, pdk: Pdk | None) -> bool:
@@ -886,8 +931,8 @@ class Server:
         if corner is not None:
             if not profile or not profile.model_lib or corner not in profile.corners:
                 raise ValueError(f"no corner {corner!r} in this PDK" + (f" (corners: {', '.join(profile.corners)})" if profile and profile.corners else ""))
-            text, n = _set_corner(text, prj.pdk.root / profile.model_lib, corner)
-            if n == 0 and models:
+            text, used = _select_sections(prj.pdk, text, corner)
+            if not used and models:
                 raise ValueError("the testbench reads its models from files other than the PDK's model library, so a corner "
                                  "cannot be chosen; " + (f"use the PDK corner symbol ({profile.corner_symbol}) instead"
                                                          if profile.corner_symbol else
@@ -896,7 +941,9 @@ class Server:
             # a testbench without any model statement would fail on the first PDK device ("unknown subckt")
             c = corner or (profile.corners[0] if profile.corners else "tt")
             line = "".join(f".include {prj.pdk.root / f}\n" for f in profile.model_includes) + \
-                f".lib {prj.pdk.root / profile.model_lib} {c}"
+                "\n".join(f".lib {path} {c}" for path in _mos_libraries(prj.pdk, text))
+            if len(_mos_libraries(prj.pdk)) > 1:
+                _select_sections(prj.pdk, line, c)  # validate the section in each automatic library too
             first, _, rest = text.partition("\n")
             text = f"{first}\n{line}\n{rest}"
             if corner is None:
@@ -1028,22 +1075,7 @@ class Server:
             raise ValueError(f"{prj.pdk.name if prj.pdk else 'this project'} declares no mismatch models (pdkprofile.py: "
                              "mismatch_section or mismatch_param), so mismatch cannot be simulated")
         if profile.mismatch_section:
-            model_lib = prj.pdk.root / profile.model_lib
-            pat = re.compile(r"^([ \t]*\.lib[ \t]+)(['\"]?)(\S+?)\2([ \t]+)(\S+)[ \t]*$", re.M | re.I)
-            sections = set(re.findall(r"^\s*\.lib\s+(\S+)\s*$", model_lib.read_text(errors="replace"), re.M | re.I))
-            used = []
-
-            def repl(m):
-                if Path(m.group(3)) != model_lib:
-                    return m.group(0)
-                corner = m.group(5)
-                mm = corner if corner not in profile.corners and corner in sections else \
-                    profile.mismatch_section.format(corner=corner)
-                if mm not in sections:
-                    raise ValueError(f"the model library has no mismatch section {mm} for corner {corner}")
-                used.append(mm)
-                return f"{m.group(1)}{m.group(2)}{m.group(3)}{m.group(2)}{m.group(4)}{mm}"
-            text = pat.sub(repl, text)
+            text, used = _select_sections(prj.pdk, text, None)
             if not used:
                 raise ValueError("the testbench reads its models from files other than the PDK's model library, so its "
                                  "mismatch models cannot be chosen")

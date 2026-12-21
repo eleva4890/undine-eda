@@ -435,6 +435,15 @@ such as `sky130A@8afc8346a57f`.
 
 ## IHP SG13G2 Verilog-A models
 
+For SG13G2 and SG13CMOS5L, a schematic without model statements gets the LV MOS library.
+Undine also includes `cornerMOShv.lib` when it finds an HV NMOS or PMOS instance in the generated
+netlist, including inside a subcircuit. If you supply model statements yourself, include both libraries
+for a mixed circuit. Use the selected PDK's absolute paths.
+
+A corner or device mismatch request applies to both MOS libraries. For example, requesting mismatch
+at `mos_ss` selects `mos_ss_mismatch` in both. To simulate different LV and HV corners, set both
+sections explicitly and omit the overrides. Undine rejects a common override of different corners.
+
 IHP's transistor models (PSP103 and others) are Verilog-A. ngspice loads them compiled, as OSDI files, which needs two
 things:
 
