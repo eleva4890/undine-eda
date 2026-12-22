@@ -8,6 +8,30 @@ A project has three kinds of libraries; the library browser groups them:
 | **Dependencies** | a git repository at a pinned commit, installed in `.undine/deps/<lib>/`; a [package](#packages) also brings the packages it depends on | read-only; changed by *update* |
 | **PDK libraries** | the PDK the project is pinned to ([PDKs](pdks.md)) | read-only |
 
+## Inspecting schematics and layouts
+
+Click the eye beside a schematic or layout in the library browser to open it read-only.
+In an open tab, choose **Read-only**. You can select, copy, measure layout geometry,
+run checks and descend into child schematics and layouts in read-only mode. Choose **Enable editing**
+in a writable view to resume work. Switching modes keeps pending edits in place.
+The temporary mode ends when you close the tab or reload the browser.
+
+Choose **Protect view** to remember the setting in this browser for this project,
+library, cell and view. A lock appears beside the view and in its tab. Choose
+**Remove protection** to edit again. Protecting a schematic leaves its layout
+editable, and you can still place and wire instances in an editable parent.
+
+The project and its changeset previews share this preference. Protecting or
+unprotecting a view also updates other tabs in this browser. A server-enforced
+restriction still takes precedence.
+
+Protection guards against direct edits in the editor. Moving a symbol pin can still
+update a protected schematic to keep its connections intact. After a symbol edit, the editor lists read-only schematics that
+use the symbol. A notice can appear even when the schematic file did not change. Edits already sent to the server
+can also finish after you switch modes. Agents, scripts, changesets and
+other sessions can still modify the design. Saving another layout in the same library
+still saves the library. Clearing browser storage removes saved preferences.
+
 ## The library README
 
 A library can have a `README.md` in its directory (`libs/<lib>/README.md`): what the library is for, and per cell what

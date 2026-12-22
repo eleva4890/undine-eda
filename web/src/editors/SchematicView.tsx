@@ -170,6 +170,7 @@ export function SchematicView(props: Props) {
   }, [project, lib, cell, view]); // eslint-disable-line
 
   const edit = useCallback(async (body: SchEditBody, keepSel = false) => {
+    if (!live.current.editable) return null;
     const version = st.loadVersion;
     st.refreshVersion++;
     st.editPending++;

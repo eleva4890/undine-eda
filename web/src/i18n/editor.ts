@@ -1,4 +1,5 @@
 export const en = {
+  "layout.help.inspect": "Drag to select · right / Space+drag to pan · double-click to descend",
   "clipboard.copyShortcut": "Copy (Ctrl+C)",
   "clipboard.pasteShortcut": "Paste (Ctrl+V)",
   "clipboard.copied": "Copied {{count}} objects",
@@ -121,7 +122,7 @@ export const en = {
   "layout.help.place": "Click to place the instance.",
   "layout.help.pcell": "Click to place the PCell (generated on the server). Esc cancels.",
   "layout.help.ruler": "Click start and end. Shift+K clears rulers.",
-  "layout.readOnlyLibrary": "This library is read-only",
+  "layout.readOnlyLibrary": "This view is read-only",
   "layout.overlap": "{{instance}}: overlap",
   "layout.newLabel": "New label",
   "action.place": "Place",
@@ -173,6 +174,7 @@ export const en = {
 } as const;
 
 export const ja = {
+  "layout.help.inspect": "ドラッグで範囲選択、右 / Space+ドラッグで表示移動、ダブルクリックで内部を開く",
   "clipboard.copyShortcut": "コピー (Ctrl+C)",
   "clipboard.pasteShortcut": "貼り付け (Ctrl+V)",
   "clipboard.copied": "{{count}}個のオブジェクトをコピーしました",
@@ -295,7 +297,7 @@ export const ja = {
   "layout.help.place": "クリックしてインスタンスを配置します。",
   "layout.help.pcell": "クリックして PCell を配置します（サーバーで生成）。Esc でキャンセルします。",
   "layout.help.ruler": "始点と終点をクリックします。Shift+K でルーラーを消去します。",
-  "layout.readOnlyLibrary": "このライブラリは読み取り専用です",
+  "layout.readOnlyLibrary": "このビューは読み取り専用です",
   "layout.overlap": "{{instance}}: 重なり",
   "layout.newLabel": "新しいラベル",
   "action.place": "配置",

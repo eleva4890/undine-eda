@@ -1,4 +1,12 @@
 export const en = {
+  "protect.updated": "A related edit may have updated these read-only views: {{views}}",
+  "protect.open": "Open {{view}} read-only",
+  "protect.inspect": "Read-only",
+  "protect.edit": "Enable editing",
+  "protect.remember": "Protect view",
+  "protect.remove": "Remove protection",
+  "protect.scope": "Only affects editing in this browser. Agents, scripts, changesets and other sessions can still modify the design.",
+  "protect.storage": "Could not save view protection in this browser.",
   "project.new": "New project",
   "name": "Name",
   "project.example": "e.g. amp1",
@@ -350,6 +358,14 @@ export const en = {
 } as const;
 
 export const ja = {
+  "protect.updated": "関連する編集により、次の読み取り専用ビューも更新された可能性があります。{{views}}",
+  "protect.open": "{{view}}を読み取り専用で開く",
+  "protect.inspect": "読み取り専用",
+  "protect.edit": "編集を有効にする",
+  "protect.remember": "ビューを保護",
+  "protect.remove": "保護を解除",
+  "protect.scope": "このブラウザの編集操作だけを制限します。エージェント、スクリプト、変更セット、他のセッションからは変更できます。",
+  "protect.storage": "このブラウザにビューの保護設定を保存できませんでした。",
   "project.new": "新しいプロジェクト",
   "name": "名前",
   "project.example": "例: amp1",

@@ -14,8 +14,10 @@ vi.mock("./editorClipboard", () => ({ copyEditorClipboard: vi.fn(), readEditorCl
 vi.mock("../api", async (original) => ({
   ...await original<typeof import("../api")>(),
   api: {
+    pcells: vi.fn(async () => ({ available: true, pcells: [{ name: "nfet", params: [] }] })),
+    sdl: vi.fn(async () => ({ devices: [], stale: ["M1"], missing: ["M2"], extra: [], unsupported: [], pcells: true, ratsnest: [] })),
     layout: vi.fn(), layers: vi.fn(), select: vi.fn(), layoutCopy: vi.fn(), layoutPaste: vi.fn(),
-    remove: vi.fn(), move: vi.fn(), integrity: vi.fn(), undo: vi.fn(), redo: vi.fn(), tileUrl: vi.fn(),
+    save: vi.fn(), remove: vi.fn(), move: vi.fn(), integrity: vi.fn(), undo: vi.fn(), redo: vi.fn(), tileUrl: vi.fn(),
   },
 }));
 
@@ -204,7 +206,7 @@ describe("layout automatic selected-object dragging", () => {
     expect(api.remove).toHaveBeenCalledWith("p", "l", "c", [inserted.ref]);
   });
 
-  it.each(["cell", "readonly"])("cancels a held move and ignores its pending response after changing %s", async (change) => {
+  it.each(["cell", "readonly"])("cancels gestures but tracks committed moves for the same cell after changing %s", async (change) => {
     const { canvas, rerender } = await open();
     await click(canvas);
     await startDrag(canvas);
@@ -220,7 +222,13 @@ describe("layout automatic selected-object dragging", () => {
     await act(async () => { fireEvent.mouseUp(canvas, pointer(177, 117)); });
     rerender(change === "cell" ? editor(false, "other") : editor(true));
     await act(async () => { resolve({ version: 2, dirty: true, result: [inserted] }); });
-    expect(onDirty).not.toHaveBeenCalled();
+    if (change === "cell") expect(onDirty).not.toHaveBeenCalled();
+    else {
+      expect(onDirty).toHaveBeenCalledWith(true);
+      rerender(editor());
+      await key(canvas, "Delete");
+      expect(api.remove).not.toHaveBeenCalled();
+    }
     expect(screen.getByTitle(`${t("editor:tool.select")} (Esc)`).classList.contains("on")).toBe(true);
   });
 });
@@ -448,7 +456,7 @@ describe("layout clipboard", () => {
     expect(onDirty).toHaveBeenCalledWith(true);
   });
 
-  it("ignores a paste response after the editor moves to another cell", async () => {
+  it.each(["cell", "readonly"])("tracks a pending paste only in its original cell after changing %s", async (change) => {
     let resolve!: (value: Awaited<ReturnType<typeof api.layoutPaste>>) => void;
     vi.mocked(api.layoutPaste).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     const { canvas, rerender } = await open();
@@ -456,11 +464,65 @@ describe("layout clipboard", () => {
     await key(canvas, "c", true);
     await key(canvas, "v", true);
     await click(canvas, 100, 50);
-    rerender(editor(false, "other"));
+    rerender(change === "cell" ? editor(false, "other") : editor(true));
     await act(async () => { resolve({ version: 2, dirty: true, result: [inserted] }); });
-    expect(onDirty).not.toHaveBeenCalled();
+    if (change === "cell") expect(onDirty).not.toHaveBeenCalled();
+    else expect(onDirty).toHaveBeenCalledWith(true);
+    rerender(editor(false, change === "cell" ? "other" : "c"));
     expect(screen.queryByText(t("editor:clipboard.help"))).toBeNull();
     await key(canvas, "Delete");
     expect(api.remove).not.toHaveBeenCalled();
   });
+});
+
+it("allows selection and copying but blocks edit shortcuts and saving a dirty layout while inspecting", async () => {
+  vi.mocked(api.layout).mockResolvedValue({ ...layout, dirty: true });
+  const { canvas, rerender, unmount } = await open();
+  rerender(editor(true));
+  await click(canvas);
+  await key(canvas, "c", true);
+  expect(api.layoutCopy).toHaveBeenCalledOnce();
+  for (const k of ["s", "v", "z"]) await key(canvas, k, true);
+  for (const k of ["u", "U", "Delete", "Backspace"]) await key(canvas, k);
+  unmount();
+  for (const action of [api.save, api.undo, api.redo, api.remove, api.layoutPaste]) {
+    expect(action).not.toHaveBeenCalled();
+  }
+});
+
+it.each([true, false])("gates PCell placement and schematic-driven edits by readonly=%s", async readonly => {
+  const props = editor(readonly).props;
+  render(<LayoutEditor {...props} hasSchematic />);
+  await act(async () => fireEvent.click(screen.getByTitle(t("editor:panel.pcells"))));
+  const button = (label: string) => screen.getByText(label).closest("button") as HTMLButtonElement;
+  expect(button(t("editor:tool.placeNamed", { name: "nfet" })).disabled).toBe(readonly);
+  await act(async () => fireEvent.click(screen.getByTitle(t("editor:panel.sdl"))));
+  expect(button(t("editor:sdl.updateLayout")).disabled).toBe(readonly);
+  expect(button(t("editor:sdl.generateMissing", { count: 1 })).disabled).toBe(readonly);
+  expect((screen.getByTitle(t("editor:sdl.regenerateAll")) as HTMLButtonElement).disabled).toBe(readonly);
+});
+
+it.each(["move", "paste"])("reports a failed %s after switching to read-only", async operation => {
+  const { canvas, rerender } = await open();
+  await click(canvas);
+  let reject!: (error: Error) => void;
+  const pending = new Promise<never>((_, fail) => { reject = fail; });
+  if (operation === "move") {
+    vi.mocked(api.move).mockReturnValueOnce(pending);
+    await startDrag(canvas);
+    await act(async () => { fireEvent.mouseUp(canvas, pointer(177, 117)); });
+    expect(api.move).toHaveBeenCalledOnce();
+  } else {
+    vi.mocked(api.layoutPaste).mockReturnValueOnce(pending);
+    await key(canvas, "c", true);
+    await key(canvas, "v", true);
+    await click(canvas, 100, 50);
+    expect(api.layoutPaste).toHaveBeenCalledOnce();
+  }
+  rerender(editor(true));
+  toast.mockClear();
+  await act(async () => { reject(new Error("edit rejected")); });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith(expect.anything(), "error");
+  expect(onDirty).not.toHaveBeenCalled();
 });

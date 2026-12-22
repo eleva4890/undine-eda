@@ -788,3 +788,10 @@ button.gitrow:focus-visible { outline: 1px solid var(--accent); outline-offset: 
 .depblock { padding: 2px 0; }
 .depquote { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
 .depdiff { margin: 2px 0 4px; }
+
+.viewActions, .viewHeader, .protection { display: flex; align-items: center; }
+.viewActions .inspect { padding: 2px 3px; display: flex; }
+.viewHeader { flex: none; background: var(--bg1); }
+.viewHeader .tabstrip { flex: 1; min-width: 0; }
+.protection { gap: 4px; padding: 0 6px; border-bottom: 1px solid var(--line); height: 36px; }
+.protection button { display: flex; align-items: center; gap: 4px; white-space: nowrap; }

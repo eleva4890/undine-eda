@@ -4,8 +4,8 @@ import { api, SdlStatus } from "../api";
 import { T } from "../theme";
 import { useI18n, t, msg, resolveText, apiErrorText, type UiText } from "../i18n";
 
-export function SdlPanel({ project, lib, cell, version, hasSchematic, showRats, setShowRats, onStatus, onProbe, onFocus, onEdited, integrity, onFocusDbu, toast }: {
-  project: string; lib: string; cell: string; version: number; hasSchematic: boolean;
+export function SdlPanel({ readonly, project, lib, cell, version, hasSchematic, showRats, setShowRats, onStatus, onProbe, onFocus, onEdited, integrity, onFocusDbu, toast }: {
+  readonly?: boolean; project: string; lib: string; cell: string; version: number; hasSchematic: boolean;
   showRats: boolean; setShowRats: (v: boolean) => void;
   onStatus: (s: SdlStatus | null) => void;
   onProbe: (q: { inst: string } | null) => void;
@@ -62,7 +62,7 @@ export function SdlPanel({ project, lib, cell, version, hasSchematic, showRats, 
       {st.stale.length > 0 && (
         <div className="note warnnote">
           {t("editor:sdl.stale", { devices: st.stale.join(", ") })}
-          <div className="row" style={{ marginTop: 6 }}><button className="ghost" disabled={busy} onClick={sync}>{t("editor:sdl.updateLayout")}</button></div>
+          <div className="row" style={{ marginTop: 6 }}><button className="ghost" disabled={readonly || busy} onClick={sync}>{t("editor:sdl.updateLayout")}</button></div>
         </div>
       )}
       {integrity.length > 0 && (
@@ -79,10 +79,10 @@ export function SdlPanel({ project, lib, cell, version, hasSchematic, showRats, 
       {st.extra.length > 0 && <div className="note warnnote">{t("editor:sdl.extra", { devices: st.extra.join(", ") })}</div>}
       {st.unsupported.length > 0 && <div className="note warnnote">{t("editor:sdl.unsupported", { devices: st.unsupported.join(", ") })}</div>}
       <div className="row">
-        <button className="primary" disabled={busy || !st.missing.length || !st.pcells} onClick={() => generate(false)}>
+        <button className="primary" disabled={readonly || busy || !st.missing.length || !st.pcells} onClick={() => generate(false)}>
           <Wand2 size={13} /> {busy ? t("editor:sdl.generating") : t("editor:sdl.generateMissing", { count: st.missing.length })}
         </button>
-        <button className="icon" title={t("editor:sdl.regenerateAll")} disabled={busy || !st.pcells} onClick={() => generate(true)}><RefreshCw size={14} /></button>
+        <button className="icon" title={t("editor:sdl.regenerateAll")} disabled={readonly || busy || !st.pcells} onClick={() => generate(true)}><RefreshCw size={14} /></button>
       </div>
       {!st.pcells && <div className="note">{t("editor:sdl.pcellsUnavailable")}{st.pcells_reason && <div className="small mono" style={{ marginTop: 4 }}>{st.pcells_reason}</div>}</div>}
       <label className="check"><input type="checkbox" checked={showRats} onChange={(e) => setShowRats(e.target.checked)} /> {t("editor:sdl.showRatsnest", { count: st.ratsnest.length })}</label>
