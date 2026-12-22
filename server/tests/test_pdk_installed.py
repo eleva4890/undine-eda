@@ -331,6 +331,75 @@ def cmos5l(tmp_path):
     return pdk, srv, ctx, call
 
 
+@pytest.mark.parametrize("analysis", ["dc", "tran"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_sg13cmos5l_mixed_mos(cmos5l, fresh_store, monkeypatch, analysis, explicit):
+    """Two inverters (HV inside a subcircuit), then a cross-coupled 1.2 to 3.3 V shifter."""
+    import numpy as np
+
+    _isolate_spice_home(fresh_store.parent, monkeypatch)
+    pdk, srv, ctx, call = cmos5l
+    if not tools.find("ngspice") or not tools.ngspice_osdi(tools.find("ngspice")):
+        pytest.skip("ngspice with OSDI is not installed")
+    stage_osdi(pdk)
+    if not all(f.is_file() for f in pdk.osdi_files()):
+        pytest.skip("IHP OSDI models unavailable")
+    lv = pdk.root / pdk.profile.model_lib
+    hv = lv.with_name("cornerMOShv.lib")
+    models = f".lib {hv} mos_tt\n.lib {lv} mos_tt\n" if explicit else ""
+    common = """VL lo 0 1.2
+VH hi 0 3.3
+XN inv din 0 0 sg13_lv_nmos w=1u l=0.13u mm_ok=1
+XP inv din lo lo sg13_lv_pmos w=2u l=0.13u mm_ok=1
+CL q 0 50f
+.save v(din) v(inv) v(q)
+"""
+    if analysis == "dc":
+        circuit = """VIN din 0 0
+EHV drive 0 din 0 2.75
+XH drive q hi 0 hinv
+.subckt hinv a y p n
+XN y a n n sg13_hv_nmos w=20u l=1u ng=4 mm_ok=1
+XP y a p p sg13_hv_pmos w=20u l=1u ng=4 mm_ok=1
+.ends hinv"""
+        sweep = dict(type="dc", source="VIN", start="0", stop="1.2", step="0.01")
+    else:
+        circuit = """VIN din 0 PULSE(0 1.2 2n 500p 500p 9.5n 20n)
+XN1 qb din 0 0 sg13_hv_nmos w=20u l=1u ng=4
+XP1 qb q hi hi sg13_hv_pmos w=1u l=1u
+XN2 q inv 0 0 sg13_hv_nmos w=20u l=1u ng=4
+XP2 q qb hi hi sg13_hv_pmos w=1u l=1u
+CB qb 0 50f"""
+        sweep = dict(type="tran", step="5p", tmax="5p", stop="62n")
+    call("create_cell", "tb", views=["schematic"])
+    call("add_instance", "tb", symbol="devices/code_shown.sym", x=0, y=0,
+         params={"name": "bench", "value": models + common + circuit})
+    cases = [("mos_tt", None), ("mos_ss", None), ("mos_ff", None)]
+    if analysis == "dc":
+        cases.extend([("mos_ss", 57), (None, 57)])
+    for corner, seed in cases:
+        job = srv.start_sim(ctx.work, "l", "tb", sweep, corner=corner, mismatch=seed)
+        assert _finished(job)["state"] == "done", (job.path / "log.txt").read_text()[-500:]
+        net = (job.path / "netlist.cir").read_text()
+        section = (corner or "mos_tt") + ("_mismatch" if seed else "")
+        assert sorted(s for s in net.splitlines() if s.startswith(".lib ")) == sorted(
+            f".lib {path} {section}" for path in (lv, hv))
+        if seed:
+            assert ".option seed=57" in net
+        raw = sim.read_raw(Path(job.raw_files()[0]))
+        for node, rail in [("inv", 1.2), ("q", 3.3)]:
+            x, y = simresults.trace(raw, node)
+            if analysis == "dc":
+                assert len(y) == 121 and y[0] > .9 * rail and y[-1] < .1 * rail
+                assert np.all(np.diff(y) <= 1e-6)
+            else:
+                assert x[-1] == pytest.approx(62e-9, abs=1e-12)
+                sign = 1 if node == "q" else -1
+                levels = np.interp(np.arange(11.5, 62, 10), x * 1e9, y) / rail
+                assert np.all((levels - .5) * sign * np.array([1, -1] * 3) > .4)
+                assert np.count_nonzero(np.diff(y > rail / 2)) == 6
+
+
 def test_sg13cmos5l_inverter_dc(cmos5l, fresh_store, monkeypatch):
     _isolate_spice_home(fresh_store.parent, monkeypatch)
     pdk, srv, ctx, call = cmos5l
