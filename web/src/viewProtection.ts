@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 function readViews(key: string): Set<string> {
-  const ids: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+  const raw = localStorage.getItem(key);
+  let ids: unknown;
+  try { ids = JSON.parse(raw ?? "[]"); }
+  catch { return new Set(); } // A later explicit choice repairs malformed JSON.
   return new Set(Array.isArray(ids) ? ids.filter(id => typeof id === "string") : []);
 }
 

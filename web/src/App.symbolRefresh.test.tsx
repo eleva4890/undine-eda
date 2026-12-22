@@ -121,3 +121,11 @@ it("blocks mismatched file types and translates the selected view's error", asyn
   await act(async () => fireEvent.click(screen.getByRole("button", { name: t("app:import.action") })));
   expect(screen.getByText(t("app:import.format.symbol"))).toBeTruthy(); expect(api.importFile).not.toHaveBeenCalled();
 });
+
+it("notifies once when a symbol edit also updates a protected schematic", async () => {
+  localStorage.setItem("undine.protectedViews.p", '["l/consumer/schematic"]');
+  render(<App />);
+  await act(async () => fireEvent.click(screen.getByTestId("l/source/symbol")));
+  expect(screen.getByText(t("app:protect.updated", { views: "l/consumer/schematic" }))).toBeTruthy();
+  expect(state.mounts["l/consumer/schematic"]).toBe(2);
+});

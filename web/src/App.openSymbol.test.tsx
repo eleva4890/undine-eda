@@ -154,3 +154,21 @@ it("keeps temporary inspection active if the browser refuses to save protection"
   expect(screen.getByTestId("l/top/schematic").dataset.readonly).toBe("true");
   expect(screen.getByText("Could not save view protection in this browser.")).toBeTruthy();
 });
+
+it("repairs malformed storage on the next explicit choice", async () => {
+  localStorage.setItem("undine.protectedViews.p", "{");
+  render(<App />);
+  await act(async () => {});
+  fireEvent.click(screen.getByText("Protect view"));
+  expect(localStorage.getItem("undine.protectedViews.p")).toBe('["l/top/schematic"]');
+});
+
+it.each(["cs1", "base"])("shares protection with %s without overriding baseline permissions", async (suffix) => {
+  location.hash = `#/p/p~${suffix}/o/l/top/schematic?chat=0`;
+  localStorage.setItem("undine.protectedViews.p", '["l/top/schematic"]');
+  render(<App />);
+  await act(async () => {});
+  expect(screen.getByTestId("l/top/schematic").dataset.readonly).toBe("true");
+  if (suffix === "base") expect(screen.queryByText("Remove protection")).toBeNull();
+  else expect(screen.getByText("Remove protection")).toBeTruthy();
+});

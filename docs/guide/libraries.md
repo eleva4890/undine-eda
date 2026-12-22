@@ -12,7 +12,7 @@ A project has three kinds of libraries; the library browser groups them:
 
 Click the eye beside a schematic or layout in the library browser to open it read-only.
 In an open tab, choose **Read-only**. You can select, copy, measure layout geometry,
-run checks and descend into child views without editing them. Choose **Enable editing**
+run checks and descend into child schematics and layouts in read-only mode. Choose **Enable editing**
 in a writable view to resume work. Switching modes keeps pending edits in place.
 The temporary mode ends when you close the tab or reload the browser.
 
@@ -21,7 +21,14 @@ library, cell and view. A lock appears beside the view and in its tab. Choose
 **Remove protection** to edit again. Protecting a schematic leaves its layout
 editable, and you can still place and wire instances in an editable parent.
 
-This guards against accidental edits in the editor. Agents, scripts, changesets and
+The project and its changeset previews share this preference. Protecting or
+unprotecting a view also updates other tabs in this browser. A server-enforced
+restriction still takes precedence.
+
+Protection guards against direct edits in the editor. Moving a symbol pin can still
+update a protected schematic to keep its connections intact. The editor names the
+affected read-only views **after** the change. Edits already sent to the server
+can also finish after you switch modes. Agents, scripts, changesets and
 other sessions can still modify the design. Saving another layout in the same library
 still saves the library. Clearing browser storage removes saved preferences.
 

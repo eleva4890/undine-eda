@@ -204,7 +204,6 @@ export function App() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [deviceFolds, setDeviceFolds] = useState<Set<string>>(new Set());   // libraries whose device cells are shown
   const [filter, setFilter] = useState("");
-  const { protectedViews, toggleProtection } = useViewProtection(project);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -437,6 +436,7 @@ export function App() {
 
   // changesets belong to the real project; `<project>~<id>` is the working copy of one
   const realProject = project ? project.split("~")[0] : null;
+  const { protectedViews, toggleProtection } = useViewProtection(realProject);
   const inPreview = !!project && project.includes("~");
   const refreshChanges = useCallback(() => {
     if (!realProject) return;
@@ -622,15 +622,20 @@ export function App() {
     setActiveId(id);
     if (work.current && work.current.auto && work.current.auto !== id) setFollowPaused(true);
   };
-  const refreshAffected = (source: string, affected: SymbolAffectedView[]) => setTabNonce((current) => {
-    const next = { ...current };
-    for (const tab of tabs) {
-      if (tab.id !== source && affected.some((changed) => changed.lib === tab.lib && changed.cell === tab.cell && changed.view === tab.view)) {
-        next[tab.id] = (current[tab.id] ?? 0) + 1;
+  const refreshAffected = (source: string, affected: SymbolAffectedView[]) => {
+    // The server can also update consumers that are not open in this browser.
+    const changed = new Set(affected.map(v => `${v.lib}/${v.cell}/${v.view}`));
+    changed.delete(source);
+    const protectedIds = [...changed].filter(id => protectedViews.has(id) || tabs.some(t => t.id === id && t.inspect));
+    if (protectedIds.length) toast(msg("app:protect.updated", { views: protectedIds.join(", ") }));
+    setTabNonce(current => {
+      const next = { ...current };
+      for (const tab of tabs) {
+        if (changed.has(tab.id)) next[tab.id] = (current[tab.id] ?? 0) + 1;
       }
-    }
-    return next;
-  });
+      return next;
+    });
+  };
   const resumeFollow = () => {
     setFollowPaused(false);
     const t = work.current?.last;
@@ -1614,7 +1619,7 @@ export function App() {
                     onSelection={(items) => setSelection({ lib: t.lib, cell: t.cell, view: "layout", items })}
                     registerCapture={(fn) => { if (fn || t.id === activeId) captureRef.current = fn; }}
                     onOpenSchematic={() => openView(t.lib, t.cell, "schematic")}
-                    onOpenCell={(c) => openView(t.lib, c, "layout", viewReadonly(t))}
+                    onOpenCell={(c) => openView(t.lib, c, "layout", inspecting(t))}
                     onDirty={(d) => { setTabs((ts) => ts.map((x) => (x.lib === t.lib && x.view === "layout" ? { ...x, dirty: d } : x))); gitSoon(!d); }}
                     toast={toast} />
                 ) : t.view === "readme" ? (
@@ -1656,7 +1661,7 @@ export function App() {
                     onProbe={(q) => doProbe(t.lib, t.cell, q)}
                     onSelection={(items) => setSelection({ lib: t.lib, cell: t.cell, view: "schematic", items })}
                     onOpenLayout={() => openView(t.lib, t.cell, "layout")}
-                    onOpenSymbol={(s) => openSymbol(t.lib, s, viewReadonly(t))} toast={toast} />
+                    onOpenSymbol={(s) => openSymbol(t.lib, s, inspecting(t))} toast={toast} />
                 )}
               </div>
             ))}

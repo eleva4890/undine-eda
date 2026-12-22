@@ -116,7 +116,7 @@ export function LayoutEditor(props: Props) {
   const pasteBusy = useRef(false);
   const moveBusy = useRef(false);
   const clipboardSession = useRef(0);
-  const clipboardContext = useRef(0);
+  const cellContext = useRef(0);
 
   // interaction state kept in refs (no re-render per mouse move)
   const st = useRef({
@@ -158,7 +158,12 @@ export function LayoutEditor(props: Props) {
   }, [readonly]); // eslint-disable-line
 
   useEffect(() => {
-    clipboardContext.current++;
+    // A mode or tab switch cancels gestures, but an accepted edit still belongs to this cell.
+    setBusy(false);
+    return () => { cellContext.current++; };
+  }, [project, lib, cell]);
+
+  useEffect(() => {
     clipboardSession.current++;
     paste.current = null;
     st.pts = [];
@@ -167,9 +172,7 @@ export function LayoutEditor(props: Props) {
     st.moveSession++;
     st.selectionVersion++;
     setToolState("select");
-    setBusy(false);
     return () => {
-      clipboardContext.current++;
       clipboardSession.current++;
       paste.current = null;
       st.drag = null;
@@ -236,10 +239,10 @@ export function LayoutEditor(props: Props) {
   }, [diffWith, lib, cell, version]);
 
   const afterEdit = useCallback((r: { version: number; dirty: boolean }) => {
-    const context = clipboardContext.current;
+    const context = cellContext.current;
     setVersion(r.version);
     props.onDirty(r.dirty);
-    api.layout(project, lib, cell).then((next) => { if (context === clipboardContext.current) setInfo(next); }).catch(() => {});
+    api.layout(project, lib, cell).then((next) => { if (context === cellContext.current) setInfo(next); }).catch(() => {});
   }, [project, lib, cell]); // eslint-disable-line
 
   const run = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
@@ -752,23 +755,23 @@ export function LayoutEditor(props: Props) {
   const commitMove = async (items: SelItem[], dx: number, dy: number, duplicate: boolean, automatic = false) => {
     if (automatic) setToolState("select");
     if (readonly || moveBusy.current || pasteBusy.current || (!duplicate && !dx && !dy)) { requestDraw(); return; }
-    const context = clipboardContext.current, session = st.moveSession;
+    const context = cellContext.current, session = st.moveSession;
     if (automatic) st.moveGhost = { items, dx, dy };
     moveBusy.current = true;
     setBusy(true);
     try {
       const result = await api.move(project, lib, cell, items.map(item => item.ref), dx, dy, duplicate);
-      if (context !== clipboardContext.current) return;
+      if (context !== cellContext.current) return;
       afterEdit(result);
       if (session === st.moveSession) {
         setSel(result.result);
         if (!duplicate) setToolState("select");
       } else setSel([]); // Moving invalidates old shape references even when its UI gesture was cancelled.
     } catch (error) {
-      if (context === clipboardContext.current && session === st.moveSession) props.toast(apiErrorText(error), "error");
+      if (context === cellContext.current && session === st.moveSession) props.toast(apiErrorText(error), "error");
     } finally {
       moveBusy.current = false;
-      if (context === clipboardContext.current) {
+      if (context === cellContext.current) {
         if (session === st.moveSession) st.moveGhost = null;
         setBusy(false);
         requestDraw();
@@ -825,23 +828,23 @@ export function LayoutEditor(props: Props) {
     const snapshot = paste.current;
     if (!snapshot || readonly || pasteBusy.current || moveBusy.current) return;
     const session = clipboardSession.current;
-    const context = clipboardContext.current;
+    const context = cellContext.current;
     const [dx, dy] = pasteOffset(snapshot.bbox, position);
     pasteBusy.current = true;
     setBusy(true);
     try {
       const result = await api.layoutPaste(project, lib, cell, { source: snapshot.source, payload: snapshot.payload, dx, dy });
-      if (context !== clipboardContext.current) return;
+      if (context !== cellContext.current) return;
       afterEdit(result);
-      if (session !== clipboardSession.current) return;
+      if (session !== clipboardSession.current) { setSel([]); return; }
       setSel(result.result);
       setPanel("props");
       setTool("select");
     } catch (e) {
-      if (context === clipboardContext.current && session === clipboardSession.current) props.toast(apiErrorText(e), "error");
+      if (context === cellContext.current && session === clipboardSession.current) props.toast(apiErrorText(e), "error");
     } finally {
       pasteBusy.current = false;
-      if (context === clipboardContext.current) { setBusy(false); requestDraw(); }
+      if (context === cellContext.current) { setBusy(false); requestDraw(); }
     }
   };
 
@@ -851,9 +854,9 @@ export function LayoutEditor(props: Props) {
   };
 
   const doSelect = async (box: number[], point: boolean, add: boolean) => {
-    const context = clipboardContext.current, selectionVersion = ++st.selectionVersion;
+    const context = cellContext.current, selectionVersion = ++st.selectionVersion;
     const res = await run(api.select(project, lib, cell, box, point, live.current.mask, 5 * cam.s));
-    if (!res || context !== clipboardContext.current || selectionVersion !== st.selectionVersion) return;
+    if (!res || context !== cellContext.current || selectionVersion !== st.selectionVersion) return;
     setSel((cur) => {
       if (!add) return res;
       const keys = new Set(cur.map((s) => JSON.stringify(s.ref)));
@@ -1269,7 +1272,7 @@ export function LayoutEditor(props: Props) {
         <canvas ref={canvasRef} />
         <div className="hud-top">
           <span className="hud-chip">{tool === "paste" ? t("editor:clipboard.tool") : tool === "copy" ? t("editor:tool.copy") : resolveText(TOOLS.find((t) => t.id === tool)?.label)}</span>
-          <span className="hud-hint">{st.drag?.kind === "move" && st.drag.moved ? t("editor:layout.help.dragMove") : resolveText(HELP[tool])}</span>
+          <span className="hud-hint">{readonly && tool === "select" ? t("editor:layout.help.inspect") : st.drag?.kind === "move" && st.drag.moved ? t("editor:layout.help.dragMove") : resolveText(HELP[tool])}</span>
           {busy && <span className="spinner" />}
         </div>
         <div className="scalebar">

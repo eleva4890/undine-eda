@@ -1,4 +1,5 @@
 export const en = {
+  "layout.help.inspect": "Drag to select · right / Space+drag to pan · double-click to descend",
   "clipboard.copyShortcut": "Copy (Ctrl+C)",
   "clipboard.pasteShortcut": "Paste (Ctrl+V)",
   "clipboard.copied": "Copied {{count}} objects",
@@ -173,6 +174,7 @@ export const en = {
 } as const;
 
 export const ja = {
+  "layout.help.inspect": "ドラッグで範囲選択、右 / Space+ドラッグで表示移動、ダブルクリックで内部を開く",
   "clipboard.copyShortcut": "コピー (Ctrl+C)",
   "clipboard.pasteShortcut": "貼り付け (Ctrl+V)",
   "clipboard.copied": "{{count}}個のオブジェクトをコピーしました",

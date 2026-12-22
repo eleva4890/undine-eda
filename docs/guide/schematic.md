@@ -118,7 +118,9 @@ symbol's terminal boxes, not their position on the drawing or an imported `pinnu
 Moving a pin updates the wires in schematics that use that exact symbol, including rotated or mirrored instances
 and consumers in another project library. Their net connections stay the same. Embedded copies and a different
 symbol with the same filename are independent. Open schematic views refresh after the edit. If the move cannot
-preserve the connections, or would require rewriting a read-only schematic, the whole edit is refused.
+preserve the connections, or would require rewriting a schematic that is read-only on the server, the whole edit is refused.
+[Browser view protection](libraries.md#inspecting-schematics-and-layouts) allows these indirect
+updates and reports the affected views afterwards.
 
 The symbol and its dependent wire updates are one Undo / Redo operation, accessible from any participating view.
 Undo later edits to those views first. Newly added connected instances can also prevent an older symbol operation
