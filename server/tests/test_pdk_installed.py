@@ -304,6 +304,10 @@ def test_the_pdk_pcells_generate_devices_its_lvs_extracts(name, pcell_name, para
 
 @pytest.fixture
 def cmos5l(tmp_path):
+    return _cmos5l_inverter(tmp_path, hv=False)
+
+
+def _cmos5l_inverter(tmp_path, *, hv):
     pdk = pick_pdk(PDKS, "ihp-sg13cmos5l")
     if not pdk or profiledata.revision_warning(pdk.name, pdk.commit):
         pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
@@ -321,8 +325,9 @@ def cmos5l(tmp_path):
 
     call("create_cell", views=["schematic", "layout"])
     for name, kind, y, w in (("MN", "nmos", 200, "1u"), ("MP", "pmos", 0, "2u")):
-        call("add_instance", symbol=f"sg13cmos5l_pr/sg13_lv_{kind}.sym", x=0, y=y,
-             params={"name": name, "w": w, "l": "0.13u"})
+        model = f"sg13_{'hv' if hv else 'lv'}_{kind}"
+        size = {"w": "20u", "l": "1u", "ng": "4"} if hv else {"w": w, "l": "0.13u"}
+        call("add_instance", symbol=f"sg13cmos5l_pr/{model}.sym", x=0, y=y, params={"name": name, **size})
     for i, (pin, kind) in enumerate((("in", "ipin"), ("out", "opin"), ("vdd", "iopin"), ("vss", "iopin"))):
         call("add_instance", symbol=f"devices/{kind}.sym", x=-200, y=100 * i, params={"lab": pin})
     call("connect_nets", nets={"in": ["MN:G", "MP:G"], "out": ["MN:D", "MP:D"],
@@ -468,6 +473,68 @@ def test_sg13cmos5l_inverter_layout(cmos5l):
     call("add_box", layer="metal1", box=[10, 0, 10.1, 2])
     bad = _wait(srv.start_drc(ctx.work, "l", "inv"))
     assert "M1.a" in {c["name"] for c in bad["categories"]}, bad
+
+
+@pytest.mark.parametrize("open_ring", [None, "vss", "vdd"], ids=["connected", "open-vss", "open-vdd"])
+def test_sg13cmos5l_hv_inverter_layout(tmp_path, open_ring):
+    """The four-finger HV devices need both source straps and their guard-ring ties."""
+    from undine.pdks import pcell
+    pdk, srv, ctx, call = _cmos5l_inverter(tmp_path, hv=True)
+    if not pcell.python_exe() or not tools.find("klayout"):
+        pytest.skip("IHP PCell environment or KLayout is not installed")
+    assert pcell.available(pdk), pcell.unavailable_reason(pdk)
+    result = call("sync_layout")
+    assert sorted(result["added"]) == ["MN", "MP"], result
+
+    # Coordinates in microns follow the e73adb40 HV PyCells. Shorten just one
+    # Metal1 strap for each open-ring control, leaving the label on the source.
+    call("move_instance", instance="MP", dx=-0.56, dy=0)
+    for y, net in ((4, "vss"), (15, "vdd")):
+        left = 0.65 if open_ring == net else -0.12
+        call("add_box", layer="metal1", box=[left, y - 0.15, 1.5, y + 0.15])
+        call("add_label", layer="metal1.label", text=net, x=0.7, y=y)
+    # Connect the gate and drain straps on separate Metal3 tracks.
+    for net, layer, x, bottom in (("in", "metal1", 2.35, 1.22), ("out", "metal2", 4.2, 1.655)):
+        top = bottom + 11.27
+        for y in (bottom, top):
+            call("add_via", x=x, y=y, from_layer=layer, to_layer="metal3")
+        call("route", layer="metal3", **{"from": [x, bottom], "to": [x, top]})
+        call("add_label", layer="metal3.label", text=net, x=x, y=bottom)
+
+    drc_job = srv.start_drc(ctx.work, "l", "inv")
+    drc = _wait(drc_job)
+    assert drc_job.status()["rc"] == 0 and drc["rules"] > 0
+    assert drc["total"] == 0, drc
+    for mode in ("deep", "flat"):
+        job = srv.start_lvs(ctx.work, "l", "inv", options={"run_mode": mode})
+        lvs = _wait(job)
+        circuit, = lvs["circuits"]
+        assert circuit["layout"].lower() == circuit["schematic"].lower() == "inv", lvs
+        if open_ring:
+            assert not lvs["match"] and circuit["nets_bad"] > 0, lvs
+        else:
+            assert lvs["match"] and circuit["status"] == "Match", lvs
+            assert circuit["nets_ok"] == 4 and circuit["nets_bad"] == 0, lvs
+        lines = (job.path / "extracted.cir").read_text().splitlines()
+        devices = [line.split() for line in lines if line.startswith("M")]
+        assert sorted(d[5] for d in devices) == ["sg13_hv_nmos", "sg13_hv_pmos"], devices
+        for _, drain, gate, source, bulk, model, *params in devices:
+            rail = "vss" if model == "sg13_hv_nmos" else "vdd"
+            assert gate == "in" and {drain, source} == {"out", rail}, devices
+            # Only the disconnected bulk may be on an unnamed net.
+            if rail == open_ring:
+                assert bulk not in {"in", "out", "vdd", "vss", "0"}, devices
+            else:
+                assert bulk == rail, devices
+            assert "W=20u" in params and "L=1u" in params, devices
+
+    if not open_ring:
+        assert call("delete_shapes", layer="metal3", box=[4.0, 1.4, 4.4, 13.2])["deleted"] == 1
+        mismatch = _wait(srv.start_lvs(ctx.work, "l", "inv"))
+        assert not mismatch["match"] and any(c["nets_bad"] for c in mismatch["circuits"]), mismatch
+        call("add_box", layer="metal1", box=[12, 0, 12.1, 2])
+        bad = _wait(srv.start_drc(ctx.work, "l", "inv"))
+        assert "M1.a" in {c["name"] for c in bad["categories"]}, bad
 
 
 def test_sg13cmos5l_switching_variants_uses_the_right_pcell_library():
