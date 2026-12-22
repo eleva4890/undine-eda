@@ -5,8 +5,8 @@ import { useI18n, t } from "../i18n";
 
 export interface PcellSpec { pcell: string; params: Record<string, unknown> }
 
-export function PcellPanel({ project, active, onArm, onCancel }: {
-  project: string; active: PcellSpec | null; onArm: (s: PcellSpec) => void; onCancel: () => void;
+export function PcellPanel({ readonly, project, active, onArm, onCancel }: {
+  readonly?: boolean; project: string; active: PcellSpec | null; onArm: (s: PcellSpec) => void; onCancel: () => void;
 }) {
   useI18n();
   const [decls, setDecls] = useState<PcellDecl[] | null>(null);
@@ -69,7 +69,7 @@ export function PcellPanel({ project, active, onArm, onCancel }: {
       {active ? (
         <button className="ghost full" onClick={onCancel}><MousePointerClick size={13} /> {t("editor:pcell.clickToPlace")}</button>
       ) : (
-        <button className="primary" onClick={arm}><MousePointerClick size={13} /> {t("editor:tool.placeNamed", { name })}</button>
+        <button className="primary" disabled={readonly} onClick={arm}><MousePointerClick size={13} /> {t("editor:tool.placeNamed", { name })}</button>
       )}
       <div className="note">{t("editor:pcell.note")}</div>
     </div>

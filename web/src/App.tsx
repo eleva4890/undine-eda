@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, BookOpen, Bot, Box, ChevronDown, ChevronRight, CircuitBoard, Cpu, Download, FileCode2, FileUp, FolderPlus, GitBranch, GitPullRequestArrow, LayoutDashboard, Library, Loader2, Lock, Package, PackagePlus, Plus, RefreshCw, Search, Shapes, ShieldAlert, ShieldCheck, Trash2, X } from "lucide-react";
+import { useViewProtection } from "./viewProtection";
+import { Eye, Unlock, AlertTriangle, BookOpen, Bot, Box, ChevronDown, ChevronRight, CircuitBoard, Cpu, Download, FileCode2, FileUp, FolderPlus, GitBranch, GitPullRequestArrow, LayoutDashboard, Library, Loader2, Lock, Package, PackagePlus, Plus, RefreshCw, Search, Shapes, ShieldAlert, ShieldCheck, Trash2, X } from "lucide-react";
 import { tabViewOf, type ChangeItem } from "./panels/changeItems";
 import type { GitStatus, LiveWriter, SymbolAffectedView, Writer } from "./api";
 import { api, keptCopies, ChatImage, CellInfo, ChangesetMerge, DepsStatus, LibraryInfo, PdkInfo, ProbeResult, ProjectInfo, ToolRecord, ViewKind } from "./api";
@@ -37,6 +38,7 @@ interface Tab {
   cell: string;
   view: TabView;
   dirty?: boolean;
+  inspect?: boolean;
 }
 
 interface Toast {
@@ -202,6 +204,7 @@ export function App() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [deviceFolds, setDeviceFolds] = useState<Set<string>>(new Set());   // libraries whose device cells are shown
   const [filter, setFilter] = useState("");
+  const { protectedViews, toggleProtection } = useViewProtection(project);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -341,7 +344,7 @@ export function App() {
   useEffect(() => {
     if (!project) return;
     try {
-      localStorage.setItem(`undine.tabs.${project}`, JSON.stringify({ tabs, active: activeId }));
+      localStorage.setItem(`undine.tabs.${project}`, JSON.stringify({ tabs: tabs.map(({ inspect, ...tab }) => tab), active: activeId }));
     } catch {
       /* storage unavailable */
     }
@@ -377,10 +380,14 @@ export function App() {
     if ((open ?? !expanded.has(lib)) && !cells[lib]) loadCells(lib).catch((e) => toast(apiErrorText(e), "error"));
   };
 
-  const openView = useCallback((lib: string, cell: string | null, view: TabView) => {
+  const openView = useCallback((lib: string, cell: string | null, view: TabView, inspect = false) => {
     if (view === "readme" || cell === null) cell = "";     // the README is its library's (logged with no cell)
     const id = `${lib}/${cell}/${view}`;
-    setTabs((t) => (t.some((x) => x.id === id) ? t : [...t, { id, lib, cell, view }]));
+    setTabs((tabs) => {
+      if (!tabs.some(tab => tab.id === id)) return [...tabs, { id, lib, cell, view, inspect }];
+      // Reuse the mounted editor, including its selection and pending work.
+      return inspect ? tabs.map(tab => tab.id === id ? { ...tab, inspect } : tab) : tabs;
+    });
     setActiveId(id);
   }, []);
   // editors ask for a cell's page (IntentPanel's openCellPage) without knowing about tabs
@@ -403,7 +410,7 @@ export function App() {
   // Symbol reference from a schematic -> open its schematic or symbol: a cell's "lib/cell/cell.sym" (or "cell/cell.sym",
   // relative to the placing library) names its library and cell (cellpath.ts); a PDK's flat "lib/cell.sym" or a bare
   // "cell.sym" is looked up by its library when that is one, else in the placing library and then in every other.
-  const openSymbol = useCallback(async (fromLib: string, symbol: string) => {
+  const openSymbol = useCallback(async (fromLib: string, symbol: string, inspect: boolean) => {
     const libs = info?.libraries.map((l) => l.name) ?? [];
     const others = [fromLib, ...libs.filter((l) => l !== fromLib)];
     const ref = parseRef(symbol, [".sym", ".sch"]);
@@ -421,7 +428,7 @@ export function App() {
       const c = cs.find((x) => x.name === cellName);
       if (c) {
         const v = c.views.includes("schematic") ? "schematic" : c.views.includes("symbol") ? "symbol" : "layout";
-        openView(lib, cellName, v);
+        openView(lib, cellName, v, inspect && v !== "symbol");
         return;
       }
     }
@@ -1205,6 +1212,21 @@ export function App() {
   const previewReadonly = !!project && (project.endsWith("~base") ||
     (inPreview && liveWriters.some((w) => w.id === project.split("~")[1])));
 
+  const canProtect = (tab: Tab) => (tab.view === "schematic" || tab.view === "layout")
+    && libInfo(tab.lib)?.readonly === false && !previewReadonly;
+  const inspecting = (tab: Tab) => !!tab.inspect || protectedViews.has(tab.id);
+  const viewReadonly = (tab: Tab) => !canProtect(tab) || inspecting(tab);
+  const setInspection = (id: string, inspect: boolean) =>
+    setTabs(tabs => tabs.map(tab => tab.id === id ? { ...tab, inspect } : tab));
+  const changeProtection = (tab: Tab) => {
+    try {
+      toggleProtection(tab.id);
+      setInspection(tab.id, false);
+    } catch {
+      toast(msg("app:protect.storage"), "error");
+    }
+  };
+
   // a dependency library's tags: who needs it (installed for a package, not named in project.json), the package an
   // alias name installs, or the alias a package's own name serves
   /** "→ 1.3.0" on a dependency from an index with a newer version in the local copy of its index. */
@@ -1443,9 +1465,22 @@ export function App() {
                         onClick={() => openView(l.name, c.name, c.device ? c.views[0] : "cell")}>{c.name}</span>
                       {cellGit(gitCells, l.name, c.name) && <GitCellMark g={cellGit(gitCells, l.name, c.name)!} />}
                       <span className="views">
-                        {c.views.map((v) => (
-                          <button key={v} className={`view v-${v}`} title={t("app:cell.open", { view: msg(`common:view.${v}`) })} onClick={() => openView(l.name, c.name, v)}>{VIEW_SHORT[v]}</button>
-                        ))}
+                        {c.views.map((v) => {
+                          const id = `${l.name}/${c.name}/${v}`;
+                          const local = canProtect({ id, lib: l.name, cell: c.name, view: v });
+                          const locked = local && protectedViews.has(id);
+                          const view = msg(`common:view.${v}`);
+                          return (
+                            <span className="viewActions" key={v} onDoubleClick={e => e.stopPropagation()}>
+                              <button className={`view v-${v}`} title={t("app:cell.open", { view })}
+                                onClick={() => openView(l.name, c.name, v)}>{VIEW_SHORT[v]}</button>
+                              {local && <button className="view inspect" title={t("app:protect.open", { view })}
+                                onClick={() => openView(l.name, c.name, v, true)}>
+                                {locked ? <Lock size={11} /> : <Eye size={11} />}
+                              </button>}
+                            </span>
+                          );
+                        })}
                       </span>
                     </div>
                   );
@@ -1512,6 +1547,7 @@ export function App() {
         <Splitter pane="left" />
 
         <section className="workspace">
+          <div className="viewHeader">
           <TabStrip activeId={activeId} count={tabs.length}>
             {tabs.map((t) => {
               const Icon = VIEW_ICON[t.view];
@@ -1520,12 +1556,27 @@ export function App() {
                   onAuxClick={(e) => { if (e.button === 1) closeTab(t.id); }}>
                   <Icon size={13} className={`tv-${t.view}`} />
                   <span className="dim">{t.lib}/</span>{tabName(t)}
+                  {inspecting(t) && <Lock size={12} aria-label={resolveText(msg("editor:status.readOnly"))} />}
                   {t.dirty ? <span className="dirty" /> : null}
                   <button className="tabx" onClick={(e) => { e.stopPropagation(); closeTab(t.id); }}><X size={12} /></button>
                 </div>
               );
             })}
           </TabStrip>
+          {active && canProtect(active) && (
+            <div className="protection" title={t("app:protect.scope")}>
+              {!protectedViews.has(active.id) && (
+                <button className="ghost small" onClick={() => setInspection(active.id, !active.inspect)}>
+                  <Eye size={13} />{t(active.inspect ? "app:protect.edit" : "app:protect.inspect")}
+                </button>
+              )}
+              <button className="ghost small" onClick={() => changeProtection(active)}>
+                {protectedViews.has(active.id) ? <><Unlock size={13} />{t("app:protect.remove")}</>
+                  : <><Lock size={13} />{t("app:protect.remember")}</>}
+              </button>
+            </div>
+          )}
+          </div>
           {active && project && merged[active.id]?.project === project && (
             <div className="note warnnote stale tabnotice" style={{ margin: 0 }} title={merged[active.id].files.join("\n") || undefined}>
               <AlertTriangle size={13} />
@@ -1554,7 +1605,7 @@ export function App() {
                     toast={toast} />
                 ) : t.view === "layout" ? (
                   <LayoutEditor project={project} lib={t.lib} cell={t.cell} active={t.id === activeId}
-                    readonly={!!libInfo(t.lib)?.readonly || previewReadonly}
+                    readonly={viewReadonly(t)}
                     libCells={(cells[t.lib] ?? []).filter((c) => c.views.includes("layout")).map((c) => c.name)}
                     libraries={(info?.libraries ?? []).filter((l) => l.has_layout).map((l) => l.name)}
                     hasSchematic={hasView(t.lib, t.cell, "schematic")}
@@ -1563,7 +1614,7 @@ export function App() {
                     onSelection={(items) => setSelection({ lib: t.lib, cell: t.cell, view: "layout", items })}
                     registerCapture={(fn) => { if (fn || t.id === activeId) captureRef.current = fn; }}
                     onOpenSchematic={() => openView(t.lib, t.cell, "schematic")}
-                    onOpenCell={(c) => openView(t.lib, c, "layout")}
+                    onOpenCell={(c) => openView(t.lib, c, "layout", viewReadonly(t))}
                     onDirty={(d) => { setTabs((ts) => ts.map((x) => (x.lib === t.lib && x.view === "layout" ? { ...x, dirty: d } : x))); gitSoon(!d); }}
                     toast={toast} />
                 ) : t.view === "readme" ? (
@@ -1589,7 +1640,7 @@ export function App() {
                 ) : (
                   <SchematicView project={project} lib={t.lib} cell={t.cell} view={t.view} active={t.id === activeId}
                     onChanged={(affected) => refreshAffected(t.id, affected)}
-                    readonly={!!libInfo(t.lib)?.readonly || previewReadonly}
+                    readonly={viewReadonly(t)}
                     hasLayout={hasView(t.lib, t.cell, "layout")}
                     hasSymbol={hasView(t.lib, t.cell, "symbol")}
                     onOpenOwnSymbol={async () => {
@@ -1605,7 +1656,7 @@ export function App() {
                     onProbe={(q) => doProbe(t.lib, t.cell, q)}
                     onSelection={(items) => setSelection({ lib: t.lib, cell: t.cell, view: "schematic", items })}
                     onOpenLayout={() => openView(t.lib, t.cell, "layout")}
-                    onOpenSymbol={(s) => openSymbol(t.lib, s)} toast={toast} />
+                    onOpenSymbol={(s) => openSymbol(t.lib, s, viewReadonly(t))} toast={toast} />
                 )}
               </div>
             ))}

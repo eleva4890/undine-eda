@@ -139,8 +139,8 @@ export function LayoutEditor(props: Props) {
   useEffect(() => () => tiles.clear(), [tiles]);
 
   // refs mirroring state for the draw loop
-  const live = useRef({ project, version, mask, depth, sel, tool, grid, pathWidth, placeBox, layers, curLayer, info, markers, sdlStatus, showRats, probe: props.probe, panel, integrity, layoutDiff, busy });
-  live.current = { project, version, mask, depth, sel, tool, grid, pathWidth, placeBox, layers, curLayer, info, markers, sdlStatus, showRats, probe: props.probe, panel, integrity, layoutDiff, busy };
+  const live = useRef({ readonly, project, version, mask, depth, sel, tool, grid, pathWidth, placeBox, layers, curLayer, info, markers, sdlStatus, showRats, probe: props.probe, panel, integrity, layoutDiff, busy });
+  live.current = { readonly, project, version, mask, depth, sel, tool, grid, pathWidth, placeBox, layers, curLayer, info, markers, sdlStatus, showRats, probe: props.probe, panel, integrity, layoutDiff, busy };
 
   const setTool = useCallback((t: Tool) => {
     st.pts = [];
@@ -871,7 +871,7 @@ export function LayoutEditor(props: Props) {
   };
 
   const finishShape = async () => {
-    if (moveBusy.current) return;
+    if (readonly || moveBusy.current) return;
     const t = live.current.tool;
     if (t === "polygon" && st.pts.length >= 6) {
       const r = await run(api.create(project, lib, cell, "polygon", live.current.curLayer, st.pts));
@@ -888,6 +888,7 @@ export function LayoutEditor(props: Props) {
     if (moveBusy.current) return;
     const t = live.current.tool;
     const [wx, wy] = snap(...cam.toWorld(sx, sy), t === "path" && !e.altKey);
+    if (readonly && t !== "ruler") return;
     if (t === "paste") {
       await commitPaste([wx, wy]);
     } else if (t === "rect") {
@@ -910,7 +911,7 @@ export function LayoutEditor(props: Props) {
         fields: [{ name: "text", label: msg("editor:property.text"), required: true, placeholder: msg("editor:layout.labelExample"), mono: true }],
       });
       wrapRef.current?.focus();
-      if (v) {
+      if (v && !live.current.readonly) {
         const r = await run(api.create(project, lib, cell, "text", live.current.curLayer, [wx, wy], 0, v.text));
         if (r) afterEdit(r);
       }
@@ -1087,7 +1088,7 @@ export function LayoutEditor(props: Props) {
   };
 
   const doSave = async () => {
-    if (moveBusy.current) return;
+    if (readonly || moveBusy.current) return;
     const r = await run(api.save(project, lib));
     if (r) {
       props.onDirty(false);
@@ -1138,7 +1139,7 @@ export function LayoutEditor(props: Props) {
   };
 
   const armPcell = (spec: PcellSpec) => {
-    if (moveBusy.current) return;
+    if (readonly || moveBusy.current) return;
     setPcellSpec(spec);
     setPlaceBox(null);
     setTool("pcell");
@@ -1314,7 +1315,7 @@ export function LayoutEditor(props: Props) {
           <button className={panel === "intent" ? "on" : ""} title={t("intent:tab")} onClick={() => setPanel("intent")}><Target size={15} /></button>
         </div>
         {panel === "pcell" && (
-          <PcellPanel project={project} active={tool === "pcell" ? pcellSpec : null} onArm={armPcell} onCancel={() => setTool("select")} />
+          <PcellPanel readonly={readonly} project={project} active={tool === "pcell" ? pcellSpec : null} onArm={armPcell} onCancel={() => setTool("select")} />
         )}
         {panel === "tapeout" && <TapeoutPanel project={project} lib={lib} cell={cell} version={version} toast={props.toast} />}
         {panel === "intent" && <IntentPanel project={project} lib={lib} cell={cell} tick={version} toast={props.toast} view="layout"
@@ -1325,7 +1326,7 @@ export function LayoutEditor(props: Props) {
             onFocus={(b) => focusBox(b, true)} toast={props.toast} />
         )}
         {panel === "sdl" && (
-          <SdlPanel project={project} lib={lib} cell={cell} version={version} hasSchematic={props.hasSchematic}
+          <SdlPanel readonly={readonly} project={project} lib={lib} cell={cell} version={version} hasSchematic={props.hasSchematic}
             showRats={showRats} setShowRats={setShowRats}
             onStatus={setSdlStatus} onProbe={props.onProbe} onFocus={(b) => focusBox(b, false)}
             onEdited={() => { reload(false); setVersion((v) => v + 1); }} toast={props.toast}

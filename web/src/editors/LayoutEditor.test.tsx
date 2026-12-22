@@ -15,7 +15,7 @@ vi.mock("../api", async (original) => ({
   ...await original<typeof import("../api")>(),
   api: {
     layout: vi.fn(), layers: vi.fn(), select: vi.fn(), layoutCopy: vi.fn(), layoutPaste: vi.fn(),
-    remove: vi.fn(), move: vi.fn(), integrity: vi.fn(), undo: vi.fn(), redo: vi.fn(), tileUrl: vi.fn(),
+    save: vi.fn(), remove: vi.fn(), move: vi.fn(), integrity: vi.fn(), undo: vi.fn(), redo: vi.fn(), tileUrl: vi.fn(),
   },
 }));
 
@@ -463,4 +463,19 @@ describe("layout clipboard", () => {
     await key(canvas, "Delete");
     expect(api.remove).not.toHaveBeenCalled();
   });
+});
+
+it("allows selection and copying but blocks edit shortcuts and saving a dirty layout while inspecting", async () => {
+  vi.mocked(api.layout).mockResolvedValue({ ...layout, dirty: true });
+  const { canvas, rerender, unmount } = await open();
+  rerender(editor(true));
+  await click(canvas);
+  await key(canvas, "c", true);
+  expect(api.layoutCopy).toHaveBeenCalledOnce();
+  for (const k of ["s", "v", "z"]) await key(canvas, k, true);
+  for (const k of ["u", "U", "Delete", "Backspace"]) await key(canvas, k);
+  unmount();
+  for (const action of [api.save, api.undo, api.redo, api.remove, api.layoutPaste]) {
+    expect(action).not.toHaveBeenCalled();
+  }
 });
