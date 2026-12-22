@@ -223,7 +223,12 @@ describe("layout automatic selected-object dragging", () => {
     rerender(change === "cell" ? editor(false, "other") : editor(true));
     await act(async () => { resolve({ version: 2, dirty: true, result: [inserted] }); });
     if (change === "cell") expect(onDirty).not.toHaveBeenCalled();
-    else expect(onDirty).toHaveBeenCalledWith(true);
+    else {
+      expect(onDirty).toHaveBeenCalledWith(true);
+      rerender(editor());
+      await key(canvas, "Delete");
+      expect(api.remove).not.toHaveBeenCalled();
+    }
     expect(screen.getByTitle(`${t("editor:tool.select")} (Esc)`).classList.contains("on")).toBe(true);
   });
 });
@@ -495,4 +500,29 @@ it.each([true, false])("gates PCell placement and schematic-driven edits by read
   expect(button(t("editor:sdl.updateLayout")).disabled).toBe(readonly);
   expect(button(t("editor:sdl.generateMissing", { count: 1 })).disabled).toBe(readonly);
   expect((screen.getByTitle(t("editor:sdl.regenerateAll")) as HTMLButtonElement).disabled).toBe(readonly);
+});
+
+it.each(["move", "paste"])("reports a failed %s after switching to read-only", async operation => {
+  const { canvas, rerender } = await open();
+  await click(canvas);
+  let reject!: (error: Error) => void;
+  const pending = new Promise<never>((_, fail) => { reject = fail; });
+  if (operation === "move") {
+    vi.mocked(api.move).mockReturnValueOnce(pending);
+    await startDrag(canvas);
+    await act(async () => { fireEvent.mouseUp(canvas, pointer(177, 117)); });
+    expect(api.move).toHaveBeenCalledOnce();
+  } else {
+    vi.mocked(api.layoutPaste).mockReturnValueOnce(pending);
+    await key(canvas, "c", true);
+    await key(canvas, "v", true);
+    await click(canvas, 100, 50);
+    expect(api.layoutPaste).toHaveBeenCalledOnce();
+  }
+  rerender(editor(true));
+  toast.mockClear();
+  await act(async () => { reject(new Error("edit rejected")); });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith(expect.anything(), "error");
+  expect(onDirty).not.toHaveBeenCalled();
 });

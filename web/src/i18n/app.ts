@@ -1,5 +1,5 @@
 export const en = {
-  "protect.updated": "A related edit updated these read-only views in this browser: {{views}}",
+  "protect.updated": "A related edit may have updated these read-only views: {{views}}",
   "protect.open": "Open {{view}} read-only",
   "protect.inspect": "Read-only",
   "protect.edit": "Enable editing",
@@ -358,7 +358,7 @@ export const en = {
 } as const;
 
 export const ja = {
-  "protect.updated": "関連する編集により、読み取り専用で表示している次のビューも更新されました。{{views}}",
+  "protect.updated": "関連する編集により、次の読み取り専用ビューも更新された可能性があります。{{views}}",
   "protect.open": "{{view}}を読み取り専用で開く",
   "protect.inspect": "読み取り専用",
   "protect.edit": "編集を有効にする",

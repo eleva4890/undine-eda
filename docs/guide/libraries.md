@@ -26,8 +26,8 @@ unprotecting a view also updates other tabs in this browser. A server-enforced
 restriction still takes precedence.
 
 Protection guards against direct edits in the editor. Moving a symbol pin can still
-update a protected schematic to keep its connections intact. The editor names the
-affected read-only views **after** the change. Edits already sent to the server
+update a protected schematic to keep its connections intact. After a symbol edit, the editor lists read-only schematics that
+use the symbol. A notice can appear even when the schematic file did not change. Edits already sent to the server
 can also finish after you switch modes. Agents, scripts, changesets and
 other sessions can still modify the design. Saving another layout in the same library
 still saves the library. Clearing browser storage removes saved preferences.

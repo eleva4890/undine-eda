@@ -120,7 +120,7 @@ and consumers in another project library. Their net connections stay the same. E
 symbol with the same filename are independent. Open schematic views refresh after the edit. If the move cannot
 preserve the connections, or would require rewriting a schematic that is read-only on the server, the whole edit is refused.
 [Browser view protection](libraries.md#inspecting-schematics-and-layouts) allows these indirect
-updates and reports the affected views afterwards.
+updates. The notice lists read-only schematics that use the symbol, even if their files did not change.
 
 The symbol and its dependent wire updates are one Undo / Redo operation, accessible from any participating view.
 Undo later edits to those views first. Newly added connected instances can also prevent an older symbol operation

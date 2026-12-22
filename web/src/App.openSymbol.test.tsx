@@ -172,3 +172,23 @@ it.each(["cs1", "base"])("shares protection with %s without overriding baseline 
   if (suffix === "base") expect(screen.queryByText("Remove protection")).toBeNull();
   else expect(screen.getByText("Remove protection")).toBeTruthy();
 });
+
+it.each(["schematic", "layout"])("releases a child %s when preview writing ends", async view => {
+  vi.useFakeTimers();
+  try {
+    location.hash = `#/p/p~cs1/o/l/top/${view}?chat=0`;
+    vi.mocked(api.live).mockResolvedValueOnce([{ id: "cs1", title: "edit", writer: {
+      kind: "mcp", owner: "agent", label: null, since: "2026-01-01T00:00:00Z", stop_requested: false,
+    } }]);
+    render(<App />);
+    await act(async () => {});
+    const editor = (cell: string) => screen.getByTestId(view === "layout" ? cell + "-layout" : `l/${cell}/schematic`);
+    expect(editor("top").dataset.readonly).toBe("true");
+    state.ref = "amp/amp.sym";
+    await act(async () => fireEvent.click(editor("top")));
+    expect(editor("amp").dataset.readonly).toBe("true");
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(editor("top").dataset.readonly).toBe("false");
+    expect(editor("amp").dataset.readonly).toBe("false");
+  } finally { vi.useRealTimers(); }
+});

@@ -129,3 +129,14 @@ it("notifies once when a symbol edit also updates a protected schematic", async 
   expect(screen.getByText(t("app:protect.updated", { views: "l/consumer/schematic" }))).toBeTruthy();
   expect(state.mounts["l/consumer/schematic"]).toBe(2);
 });
+
+it("includes a temporarily read-only consumer in the symbol notice", async () => {
+  render(<App />);
+  await act(async () => {});
+  const tabs = document.querySelectorAll(".tab");
+  fireEvent.click(tabs[1]);
+  fireEvent.click(screen.getByText(t("app:protect.inspect")));
+  fireEvent.click(tabs[0]);
+  await act(async () => fireEvent.click(screen.getByTestId("l/source/symbol")));
+  expect(screen.getByText(t("app:protect.updated", { views: "l/consumer/schematic" }))).toBeTruthy();
+});

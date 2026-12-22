@@ -768,7 +768,7 @@ export function LayoutEditor(props: Props) {
         if (!duplicate) setToolState("select");
       } else setSel([]); // Moving invalidates old shape references even when its UI gesture was cancelled.
     } catch (error) {
-      if (context === cellContext.current && session === st.moveSession) props.toast(apiErrorText(error), "error");
+      if (context === cellContext.current) props.toast(apiErrorText(error), "error");
     } finally {
       moveBusy.current = false;
       if (context === cellContext.current) {
@@ -841,7 +841,7 @@ export function LayoutEditor(props: Props) {
       setPanel("props");
       setTool("select");
     } catch (e) {
-      if (context === cellContext.current && session === clipboardSession.current) props.toast(apiErrorText(e), "error");
+      if (context === cellContext.current) props.toast(apiErrorText(e), "error");
     } finally {
       pasteBusy.current = false;
       if (context === cellContext.current) { setBusy(false); requestDraw(); }
