@@ -3547,7 +3547,22 @@
    ],
    "stdcell_verilog": [],
    "stdcell_verilog_defines": [],
-   "stdcell_lvs": null,
+   "stdcell_lvs": {
+    "$": "StdcellLvs",
+    "mos": "sg13_lv_[np]mos",
+    "resistor": "$^",
+    "short": "$^",
+    "mark": [],
+    "outline": "",
+    "clip": [],
+    "keep": [],
+    "rename": [],
+    "scale": 1e-06,
+    "drop_labels": [],
+    "strip": [],
+    "physical": "$^",
+    "simplify": true
+   },
    "stdcell_tie": "",
    "stack": {
     "$": "Stack",

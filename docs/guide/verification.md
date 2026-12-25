@@ -98,6 +98,16 @@ net per pin (`x1 calls sky130_fd_sc_hd__nand4b_1 with 8 nets; the cell has 9 pin
 `nand4b_*` / `nand4bb_*` symbols name their pin `A_N` as `@@A`; the netlist writes A_N's net there
 ([schematic](schematic.md#the-schematic-and-its-netlist)).
 
+**Standard cells in KLayout LVS (SG13CMOS5L).** With IHP-Open-PDK `e73adb40`, use the PDK's standard-cell
+symbols in the schematic and its standard-cell GDS in the layout. Run KLayout LVS against that schematic in deep
+or flat mode. Undine adds definitions from `sg13cmos5l_stdcell.spice` and converts LV MOS device calls and
+dimensions to the deck's reference format. A missing definition is reported by cell name.
+
+The regression covers an inverter driving a resettable flip-flop, including an open-wire control in both modes.
+If deep mode reports mismatched child cells and skips the top circuit, use flat mode to locate the mismatch.
+Physical-only cells such as fill, tap, decap and antenna cells, and complete placed-and-routed macros, are outside
+this validation. Use LVS to compare connectivity and simulation to check logic and timing.
+
 ## Second opinion: Magic DRC and Magic + Netgen LVS
 
 Besides the KLayout decks, the Verify panel can run **Magic DRC** (style `drc(full)`) and **LVS with Magic + Netgen** (Magic extracts
