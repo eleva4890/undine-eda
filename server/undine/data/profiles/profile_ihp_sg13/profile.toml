@@ -137,6 +137,12 @@ limits = [
     "Magic may extract MOSCAPs as LV NMOS transistors",
 ]
 
+# Convert the PDK's LV MOS calls to LVS elements. This scale writes W and L in metres, which the deck expects.
+[profile.stdcell_lvs]
+mos = 'sg13_lv_[np]mos'
+scale = 1e-06
+physical = '$^'  # exclude no cells from comparison based on their name
+
 # SG13G2's without metal5, via4, topmetal2, topvia2 and the MIM
 [profile.layers]
 diff = [1, 0]

@@ -87,7 +87,18 @@ layout has 2 in parallel where the schematic has 1*)。幅を `W` で指定す�
 has 9 pins`)も、補わずに断ります。PDK の `nand4b_*` / `nand4bb_*` のシンボルはピン `A_N` を `@@A` と書きますが、ネットリストは
 そこに A_N のネットを書きます([回路図](schematic.md#the-schematic-and-its-netlist))。
 
+**SG13CMOS5L の標準セルを KLayout LVS で照合する。** IHP-Open-PDK `e73adb40` の標準セルシンボルを
+回路図に、同じ PDK の標準セル GDS をレイアウトに配置します。その回路図を参照にして、deep または flat
+モードで KLayout LVS を実行します。Undine は `sg13cmos5l_stdcell.spice` からセル定義を補い、LV MOS
+の素子呼び出しと寸法をデッキが読める形式に変換します。定義がない場合はセル名を表示します。
+
+回帰テストでは、インバータからリセット付きフリップフロップへの接続が一致し、配線を切ると両モードで
+不一致になることを確認しています。deep モードで子セルが不一致となり、トップ回路の照合がスキップされた
+場合は、flat モードで不一致のネットを確認できます。フィル、タップ、デキャップ、アンテナなどの物理専用セルや、配置配線済みの
+マクロ全体は今回の検証対象外です。LVS で接続を照合し、論理動作やタイミングはシミュレーションで確認します。
+
 <a id="second-opinion-magic-drc-and-magic-netgen-lvs"></a>
+
 ## もう一つの判断材料: Magic の DRC と Magic + Netgen の LVS
 
 KLayout のデッキのほかに、Verify パネルでは **Magic の DRC**(スタイル `drc(full)`)と **Magic + Netgen による LVS** も実行できます

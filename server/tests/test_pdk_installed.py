@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from undine.agents import agent_tools as T  # noqa: E402
-from undine.checks import verify
+from undine.checks import stdcells, verify
 from undine.pdks import profiledata
 from undine.simulation import sim, simresults
 from undine.store.project import pick_pdk
@@ -113,6 +113,86 @@ def test_the_pdk_decks_check_and_compare_its_inverter(name):
         assert _wait(srv.start_magic_drc("p", "l", cell))["total"] == 0
         assert _wait(srv.start_netgen_lvs("p", "l", cell, schematic_file=str(root / "inv.spice")))["match"]
     shutil.rmtree(root)
+
+
+def _cmos5l_stdcell_pdk():
+    pdk = pick_pdk(PDKS, "ihp-sg13cmos5l")
+    if not pdk or profiledata.revision_warning(pdk.name, pdk.commit):
+        pytest.skip("SG13CMOS5L needs IHP-Open-PDK e73adb40")
+    return pdk
+
+
+@pytest.mark.parametrize("mode", ["deep", "flat"])
+@pytest.mark.parametrize("connected", [True, False], ids=["connected", "open-wire"])
+def test_sg13cmos5l_standard_cell_chain_lvs(tmp_path, mode, connected):
+    pdk = _cmos5l_stdcell_pdk()
+    if not tools.find("klayout") or tools.xschem_library() is None:
+        pytest.skip("KLayout and Xschem's devices library are required")
+    srv = Server(tmp_path / "projects", PDKS, [tmp_path])
+    srv.store.create("p", pdk.id).create_library("l")
+    ctx = T.ToolCtx(srv, "p", actor="agent:t")
+    assert not T.call(ctx, "open_changeset", {"title": "Standard-cell chain", "reason": "test"})[1]
+
+    def call(tool, **args):
+        res, err = T.call(ctx, tool, {"lib": "l", "cell": "chain", "reason": "test", **args})
+        assert not err, res
+
+    inv, dff = "sg13cmos5l_inv_1", "sg13cmos5l_dfrbpq_1"
+    call("create_cell", views=["schematic"])
+    for inst, name, x in (("x0", inv, 0), ("x1", dff, 350)):
+        call("add_instance", symbol=f"sg13cmos5l_stdcells/{name}.sym", x=x, y=0,
+             params={"name": inst, "VDD": "vdd", "VSS": "vss"})
+    for i, (pin, kind) in enumerate((("a", "ipin"), ("clk", "ipin"), ("rst", "ipin"),
+                                     ("q", "opin"), ("vdd", "iopin"), ("vss", "iopin"))):
+        call("add_instance", symbol=f"devices/{kind}.sym", x=-300, y=100 * i, params={"lab": pin})
+    call("connect_nets", nets={"a": ["x0:A"], "n": ["x0:Y", "x1:D"], "clk": ["x1:CLK"],
+                               "rst": ["x1:RESET_B"], "q": ["x1:Q"]}, style="label")
+
+    full = kdb.Layout()
+    full.read(str(pdk.root / "libs.ref/sg13cmos5l_stdcell/gds/sg13cmos5l_stdcell.gds"))
+    layout = kdb.Layout()
+    layout.dbu = full.dbu
+    top = layout.create_cell("chain")
+    # Coordinates in microns for the e73adb40 library.
+    for name, x in ((inv, 0), (dff, 1.44)):
+        child = layout.create_cell(name)
+        child.copy_tree(full.cell(name))
+        top.insert(kdb.DCellInstArray(child.cell_index(), kdb.DTrans(x, 0)))
+    for label, x, y in (("a", .48, 1.68), ("vdd", .705, 3.78), ("vss", .72, 0),
+                         ("clk", 8.13, 1.655), ("q", 13.93, 2.61), ("rst", 3.825, 1.73)):
+        top.shapes(layout.layer(8, 25)).insert(kdb.DText(label, x, y))
+    if connected:
+        top.shapes(layout.layer(8, 0)).insert(kdb.DBox(.95, 1.44, 1.77, 1.62))
+    path = tmp_path / "chain.gds"
+    layout.write(str(path))
+    srv.db(ctx.work, "l").import_oas(path)
+    drc = srv.start_drc(ctx.work, "l", "chain")
+    result = _wait(drc)
+    assert drc.status()["rc"] == 0 and result["rules"] > 0 and result["total"] == 0, result
+
+    # Let Undine resolve both definitions from the schematic's standard-cell calls.
+    lvs = _wait(srv.start_lvs(ctx.work, "l", "chain", options={"run_mode": mode}))
+    assert lvs["match"] is connected, lvs
+    circuits = {c["layout"].lower(): c for c in lvs["circuits"] if c["layout"]}
+    parent = circuits["chain"]
+    assert (parent["schematic"] or "").lower() == "chain", lvs
+    if connected:
+        assert not lvs.get("pin_errors"), lvs
+        assert set(circuits) == ({"chain", inv, dff} if mode == "deep" else {"chain"}), lvs
+        assert all(c["status"] == "Match" and c["nets_ok"] > 0 and not c["nets_bad"]
+                   for c in circuits.values()), lvs
+    elif mode == "deep":
+        assert parent["status"] == "Skipped", lvs
+        assert all(circuits[name]["status"] == "NoMatch" for name in (inv, dff)), lvs
+    else:
+        assert parent["status"] == "NoMatch" and parent["nets_bad"] > 0, lvs
+
+
+def test_sg13cmos5l_missing_standard_cell_definition_names_the_cell():
+    pdk = _cmos5l_stdcell_pdk()
+    name = "sg13cmos5l_missing_for_lvs_test"
+    with pytest.raises(ValueError, match=rf"no SPICE of the standard cells {name}"):
+        stdcells.reference(f".subckt chain a b\nX1 a b {name}\n.ends\n", pdk)
 
 
 def test_gf180_testbench_gets_its_models_and_corners():
